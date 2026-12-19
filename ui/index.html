@@ -9,7 +9,7 @@
   --bg:#050506; --panel:#0b0b0c; --surface:#121214; --raised:#171719;
   --line:rgba(255,255,255,.14); --line-soft:rgba(255,255,255,.07);
   --text:#f2f2f3; --muted:#9a9a9e; --white:#fff;
-  --kw:#fff; --str:#c8c8cc; --num:#b9b9be; --com:#75757b; --built:#e2e2e6; --fn:#f0f0f2; --mem:#c4c4c9;
+  --kw:#c586f0; --str:#ce9178; --num:#d19a66; --com:#6a9955; --built:#4ec9b0; --fn:#dcdcaa; --mem:#9cdcfe;
 }
 *{box-sizing:border-box}
 html,body{height:100%;margin:0;border-radius:28px;overflow:hidden}
@@ -655,7 +655,10 @@ function show(name){
   document.querySelectorAll('.view').forEach(v=>v.classList.remove('active'));
   { const nv=$('view-'+name); const d=VIEW_ORDER.indexOf(name)-VIEW_ORDER.indexOf(curView); nv.classList.remove('dir-l','dir-r'); if(d>0) nv.classList.add('dir-r'); else if(d<0) nv.classList.add('dir-l'); curView=name; void nv.offsetWidth; nv.classList.add('active'); }
   document.querySelectorAll('.nav button').forEach(b=>b.classList.toggle('active',b.dataset.view===name)); syncInds();
+  if(clientsTimer){ clearInterval(clientsTimer); clientsTimer=null; }
+  if(name==='clients'){ refreshClients(); clientsTimer=setInterval(refreshClients,3000); }
 }
+let clientsTimer=null;
 document.querySelectorAll('.nav button').forEach(b=>b.onclick=()=>show(b.dataset.view));
 
 function toast(t){ if(settings.toasts===false) return;
@@ -675,7 +678,7 @@ function updateStats(){
 function setStatus(t){ $('status').textContent=t; }
 function appendLog(t){ const l=$('log'); l.textContent += t+'\n'; l.scrollTop=l.scrollHeight; }
 function attach(){ toast('Attaching...'); bridge.attach(''); }
-function inject(){ toast('Injecting...'); bridge.inject(''); }
+function inject(){ bridge.inject(''); }
 function execute(){ toast('Dispatching script'); bridge.execute($('code').value); }
 
 let cmdHistory=[], cmdIndex=0;
@@ -811,7 +814,7 @@ function toggleOutput(){
 }
 
 const selectedAccs = new Set();
-function updateSelectedCount(){ $('selectedCount').textContent = selectedAccs.size + ' selected'; }
+function updateSelectedCount(){ const el=$('selectedCount'); if(el) el.textContent = selectedAccs.size + ' selected'; }
 function toggleAcc(name, checked){ if(checked) selectedAccs.add(name); else selectedAccs.delete(name); updateSelectedCount(); }
 function selectAllAccounts(){ document.querySelectorAll('.accCheck').forEach(c=>{ c.checked=true; selectedAccs.add(c.value); }); updateSelectedCount(); }
 function clearAccountSelection(){ document.querySelectorAll('.accCheck').forEach(c=>c.checked=false); selectedAccs.clear(); updateSelectedCount(); }
@@ -943,7 +946,7 @@ window.onHostMessage = function(raw){
   else if(e.type==='servers'){ lastServers=JSON.stringify(e.servers); renderServers(); setStatus(e.error||'Servers loaded'); }
   else if(e.type==='log'){ appendLog((e.text||'').replace('Quorum','').replace('Rosemary','')); }
   else if(e.type==='result' && e.ok===false){ setStatus('Error: '+(e.error||'failed')); toast('Error: '+(e.error||'failed')); }
-  if(e.type==='result' && e.ok===true && e.op==='attach'){ attached=true; updateChips(); toast('Attached'); }
+  if(e.type==='result' && e.ok===true && e.op==='attach'){ attached=true; updateChips(); }
   if(e.type==='result' && e.op==='login'){
     if(e.started){ setStatus('Sign-in window opened'); toast('Sign in on the Roblox window'); }
     else if(e.ok){ toast('Added '+(e.username||'account')); setStatus('Signed in as '+(e.username||'Roblox')); }
@@ -953,11 +956,16 @@ window.onHostMessage = function(raw){
     if(e.ok){ toast('Imported '+(e.count||0)+' account'+(e.count===1?'':'s')); setStatus('Accounts imported'); }
     else { setStatus('Import failed: '+(e.error||'unknown')); }
   }
+  if(e.type==='result' && e.op==='addAccount'){
+    if(e.ok){ toast('Saved '+(e.username||'account')); setStatus('Cookie saved for '+(e.username||'account')); }
+    else { setStatus('Failed: '+(e.error||'unknown')); toast('Enter a username'); }
+  }
 };
 function renderClients(raw){
   try{
     const list=JSON.parse(raw);
-    $('clients').innerHTML = list.length ? list.map(c=>'<div class="file">PID '+c.pid+' - '+esc(c.title)+'</div>').join('') : 'No clients running';
+    $('clients').innerHTML = list.length ? list.map(c=>'<div class="file"><b>PID '+c.pid+'</b> - '+esc(c.name||'Roblox')+' <span style="margin-left:10px;color:var(--accent)">'+(c.state||'')+'</span>'
+      +'<button style="margin-left:10px" onclick="bridge.attach(\''+c.pid+'\')">Attach</button></div>').join('') : 'No clients running';
   }catch(e){}
 }
 boot();
