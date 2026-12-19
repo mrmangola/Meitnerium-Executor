@@ -887,6 +887,7 @@ function toggleOutput(){
 
 const selectedAccs = new Set();
 let accountSelectionInitialized = false;
+let knownAccountNames = new Set();
 function updateSelectedCount(){ const el=$('selectedCount'); if(el) el.textContent = selectedAccs.size + ' selected'; }
 function toggleAcc(name, checked){ if(checked) selectedAccs.add(name); else selectedAccs.delete(name); updateSelectedCount(); }
 function selectAllAccounts(){ document.querySelectorAll('.accCheck').forEach(c=>{ c.checked=true; selectedAccs.add(c.value); }); updateSelectedCount(); }
@@ -895,14 +896,16 @@ function updateAccountStats(list){
   const count=$('qm-count'), active=$('qm-active'), total=$('qm-robux');
   if(!count||!active||!total) return;
   count.textContent=list.length;
-  active.textContent=list.filter(a=>!a.expired).length;
+  active.textContent=list.filter(a=>!a.expired && Number(a.userId)>0).length;
   const values=list.map(a=>Number(a.robux)).filter(n=>Number.isFinite(n)&&n>=0);
   total.textContent=values.length ? 'R$ '+values.reduce((sum,n)=>sum+n,0).toLocaleString() : '—';
 }
 function renderAccounts(){
   try{
     const list=JSON.parse(lastAccounts);
-    if(!accountSelectionInitialized){ selectedAccs.clear(); list.forEach(a=>selectedAccs.add(a.username)); accountSelectionInitialized=true; }
+    if(!accountSelectionInitialized){ list.forEach(a=>selectedAccs.add(a.username)); accountSelectionInitialized=true; }
+    else for(const account of list) if(!knownAccountNames.has(account.username)) selectedAccs.add(account.username);
+    knownAccountNames = new Set(list.map(a=>a.username));
     for(const name of Array.from(selectedAccs)) if(!list.some(a=>a.username===name)) selectedAccs.delete(name);
     $('accountList').innerHTML = list.length ? list.map(a=>{
       const name=esc(a.username||'Unknown');
@@ -915,7 +918,7 @@ function renderAccounts(){
         +'<label class="qm-check"><input type="checkbox" class="accCheck" value="'+name+'"'+(selectedAccs.has(a.username)?' checked':'')+'><span></span></label>'
         +avatar
         +'<div class="qm-account-info"><strong>'+display+'</strong><span>@'+name+' · ID '+Number(a.userId||0).toLocaleString()+'</span>'
-        +'<small class="'+(a.expired?'qm-expired':'qm-valid')+'">'+(a.expired?'SESSION EXPIRED':'SESSION VERIFIED')+'</small></div>'
+        +'<small class="'+(a.expired?'qm-expired':Number(a.userId)>0?'qm-valid':'qm-expired')+'">'+(a.expired?'SESSION EXPIRED':Number(a.userId)>0?'SESSION VERIFIED':'SESSION NOT VERIFIED')+'</small></div>'
         +'<div class="qm-account-balance"><strong>'+balance+'</strong><small>ROBUX BALANCE</small></div>'
         +'<div class="qm-account-actions"><button type="button" data-account-action="refresh" data-user="'+name+'">Refresh</button><button type="button" class="qm-remove" data-account-action="remove" data-user="'+name+'">Remove</button></div>'
         +'</article>';
