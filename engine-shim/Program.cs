@@ -30,7 +30,9 @@ namespace EngineShim
         private static readonly string AccountsPath = Path.Combine(AccountsDirectory, "accounts.dat");
         private static readonly string LegacyAccountsPath =
             Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "accounts.json");
-        private static readonly HttpClient RobloxHttp = new HttpClient { Timeout = TimeSpan.FromSeconds(12) };
+        private static readonly HttpClient RobloxHttp = new HttpClient(
+            new HttpClientHandler { AllowAutoRedirect = false })
+        { Timeout = TimeSpan.FromSeconds(12) };
 
         private static void Reply(object value)
         {
@@ -68,7 +70,8 @@ namespace EngineShim
                 if (File.Exists(LegacyAccountsPath))
                 {
                     var legacy = JsonSerializer.Deserialize<List<Account>>(File.ReadAllText(LegacyAccountsPath)) ?? new List<Account>();
-                    if (SaveAccounts(legacy)) File.Delete(LegacyAccountsPath);
+                    if (!SaveAccounts(legacy)) return new List<Account>();
+                    File.Delete(LegacyAccountsPath);
                     return legacy;
                 }
             }
@@ -413,7 +416,8 @@ namespace EngineShim
                             }
 
                             var list = LoadAccounts();
-                            var existing = list.FirstOrDefault(a => a.userId == candidate.userId);
+                            var existing = list.FirstOrDefault(a => a.userId == candidate.userId ||
+                                string.Equals(a.username, candidate.username, StringComparison.OrdinalIgnoreCase));
                             if (existing != null)
                             {
                                 existing.cookie = candidate.cookie;
