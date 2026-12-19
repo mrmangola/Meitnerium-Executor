@@ -23,6 +23,9 @@ extern "system" {
     fn SendMessageW(h: isize, msg: u32, w: usize, l: isize) -> isize;
     fn PostMessageW(h: isize, msg: u32, w: usize, l: isize) -> i32;
     fn LoadImageW(hinst: isize, name: *const u16, kind: u32, cx: i32, cy: i32, flags: u32) -> isize;
+    fn GetWindowLongPtrW(hwnd: isize, index: i32) -> isize;
+    fn SetWindowLongPtrW(hwnd: isize, index: i32, value: isize) -> isize;
+    fn SetWindowPos(hwnd: isize, after: isize, x: i32, y: i32, cx: i32, cy: i32, flags: u32) -> i32;
 }
 
 #[link(name = "dwmapi")]
@@ -35,12 +38,14 @@ extern "system" {
     fn Shell_NotifyIconW(msg: u32, data: *mut NotifyIconDataW) -> i32;
 }
 
-// DWM draws smooth, anti-aliased rounded corners on Windows 11.
+// DWM draws smooth, anti-aliased rounded corners, but needs a window frame.
 fn round_window(hwnd: isize) {
     if hwnd == 0 { return; }
-    const DWMWA_WINDOW_CORNER_PREFERENCE: u32 = 33;
-    const DWMWCP_ROUND: i32 = 2;
-    unsafe { DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, &DWMWCP_ROUND, 4); }
+    unsafe {
+        const DWMWA_WINDOW_CORNER_PREFERENCE: u32 = 33;
+        const DWMWCP_ROUND: i32 = 2;
+        DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, &DWMWCP_ROUND, 4);
+    }
 }
 
 #[repr(C)]
@@ -100,6 +105,7 @@ fn main() {
         .with_window_icon(Icon::from_rgba(include_bytes!("../assets/app.rgba").to_vec(), 64, 64).ok())
         .with_taskbar_icon(Icon::from_rgba(include_bytes!("../assets/app.rgba").to_vec(), 64, 64).ok())
         .with_decorations(false)
+        .with_transparent(true)
         .with_visible(false)
         .with_inner_size(LogicalSize::new(1100i32, 620i32))
         .build(&event_loop)
@@ -184,7 +190,8 @@ fn main() {
         .with_initialization_script(
             "setTimeout(function(){var l=document.getElementById('loader');if(l)l.classList.add('hidden');},2600);"
         )
-        .with_background_color((5, 5, 6, 255))
+        .with_transparent(true)
+        .with_background_color((0, 0, 0, 0))
         .with_navigation_handler(|url| {
             // The UI is served only from our custom origin. Block every other
             // navigation so clicks or theme changes can't show a broken page.
@@ -223,6 +230,34 @@ fn main() {
                         parsed.get("col").and_then(|v| v.as_u64()).unwrap_or(0));
                     let _ = std::fs::write("meitnerium-rust.log", text);
                 }
+                // File operations belong to the host, not the engine shim.
+                // Forwarding these used to produce "unknown op" errors on every keystroke.
+                "save" | "saveAll" => {
+                    let exe_dir = std::env::current_exe()
+                        .ok().and_then(|p| p.parent().map(|d| d.to_path_buf()));
+                    if let Some(dir) = exe_dir {
+                        let ws = dir.join("workspace");
+                        let _ = std::fs::create_dir_all(&ws);
+                        let safe = |s: &str| !s.is_empty() && !s.contains("..") &&
+                            !s.contains('/') && !s.contains('\\');
+                        if kind == "save" {
+                            let name = parsed.get("name").and_then(|v| v.as_str())
+                                .filter(|s| safe(s)).unwrap_or("script.lua");
+                            let code = parsed.get("code").and_then(|v| v.as_str()).unwrap_or("");
+                            let _ = std::fs::write(ws.join(name), code);
+                        } else if let Some(tabs) = parsed.get("tabs").and_then(|v| v.as_str()) {
+                            if let Ok(list) = serde_json::from_str::<Vec<serde_json::Value>>(tabs) {
+                                for t in list {
+                                    let name = t.get("title").and_then(|v| v.as_str())
+                                        .filter(|s| safe(s)).unwrap_or("tab.lua");
+                                    let code = t.get("code").and_then(|v| v.as_str()).unwrap_or("");
+                                    let _ = std::fs::write(ws.join(name), code);
+                                }
+                            }
+                        }
+                    }
+                }
+                "openFile" => { /* file listing is local to the UI; nothing to forward */ }
                 _ => {
                     // The engine shim reads "op"; the UI bridge uses "type".
                     let normalized = match serde_json::from_str::<serde_json::Value>(msg) {
