@@ -1,25 +1,39 @@
 # Meitnerium Executor
 
-Dark, Meitnerium-styled Windows desktop app with a Rust/Wry host and a .NET engine shim.
+Dark, Meitnerium-styled LuaU executor front-end with a built-in engine.
+Run as administrator (UAC prompt on launch).
 
 ## Latest build
 
-The Windows x64 installer is published as the **Meitnerium Executor v1.1** GitHub release.
+`C:\Users\wolfg\Documents\Default Project\MeitneriumExecutor\MeitneriumExecutor.exe`
+(with `QuorumAPI.dll` and `Newtonsoft.Json.dll` beside it — internal dependencies).
 
 ## UI
 
-- Standalone Meitnerium interface embedded into the native WebView.
-- Original Meitnerium intro and loading animation retained.
-- Home, Editor, Roblox Clients, Account Management, and Settings views.
-- Quill Manager account cards, profile status, balances, refresh, and remove controls.
-- Tabbed editor, local workspace, script saving, themes, preferences, and terminal panel.
+- Custom title bar, no OS-style buttons on the right
+- Window controls (minimize / maximize / close) in the bottom status bar
+- Top navigation: Home / Editor / Script Hub / Roblox Clients / Settings
+- Left sidebar: file search + Scripts / Auto-Execute / Workspace folders
+- Tabbed editor with line numbers and LuaU syntax colors
+- Toolbar: Execute, Clear, Open, Save, Copy, Clients dropdown, PID
+- Right "GET STARTED" panel
+- Bottom panel: Problems / Roblox Output / Terminal
+- Status bar with theme dot and system state
 
-## Build and installer
+## Themes (Settings tab)
 
-The GitHub Actions workflow at `.github/workflows/windows-release.yml` builds on Windows whenever the UI, Rust host, engine shim, assets, or installer definition changes.
+- **Midnight** — purple dark theme
+- **Christmas** — red/green holiday palette with falling snow
+- **Aurora** — blue/cyan theme
 
-It retrieves the required runtime DLL dependencies from the existing `v1.0` release, builds the Rust host and .NET 10 engine shim, and publishes:
-- `MeitneriumExecutor-Setup.exe` — Inno Setup installer
-- `MeitneriumExecutor-v1.1.zip` — portable application bundle
+## Branding
 
-For local Windows builds, place `QuorumAPI.dll` and `Newtonsoft.Json.dll` in `engine-shim/vendor/`. The final application folder also needs `WebView2Loader.dll` and `tray.ico` beside `MeitneriumExecutor.exe`.
+No engine names appear in the UI or logs. Window title, tabs, status messages
+and settings all use "Meitnerium Executor".
+
+## Build
+
+```powershell
+cd 'C:\Users\wolfg\Documents\Default Project\QuorumExecutor'
+dotnet build -c Release -o 'C:\Users\wolfg\Documents\Default Project\MeitneriumExecutor'
+```
