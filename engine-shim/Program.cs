@@ -31,7 +31,7 @@ namespace EngineShim
         private static readonly string LegacyAccountsPath =
             Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "accounts.json");
         private static readonly HttpClient RobloxHttp = new HttpClient(
-            new HttpClientHandler { AllowAutoRedirect = false })
+            new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false })
         { Timeout = TimeSpan.FromSeconds(12) };
 
         private static void Reply(object value)
