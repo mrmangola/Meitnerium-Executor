@@ -404,6 +404,75 @@ body.no-blur *{-webkit-backdrop-filter:none!important;backdrop-filter:none!impor
 /* Keep view transitions transparent: WebView2 snapshots otherwise flash white. */
 html::view-transition,::view-transition,
 ::view-transition-old(root),::view-transition-new(root){background:transparent !important;}
+
+/* Quill Manager — account management cards and summary. */
+.qm-wrap{max-width:1000px;margin:0 auto}
+.qm-heading,.qm-list-head,.qm-card-heading{display:flex;align-items:center;justify-content:space-between;gap:18px}
+.qm-heading{margin-bottom:24px}
+.qm-eyebrow{font-size:10px;font-weight:800;letter-spacing:2px;color:var(--accent);margin-bottom:7px}
+.qm-heading h1{font-size:30px;letter-spacing:-1.1px;margin:0}
+.qm-heading h1 span{color:var(--accent)}
+.qm-heading p,.qm-card-heading p,.qm-list-head p{color:var(--muted);font-size:12px;margin:6px 0 0}
+.qm-badge{border:1px solid var(--line);border-radius:8px;padding:7px 11px;font-size:9px;font-weight:900;letter-spacing:2px;color:var(--muted);background:var(--panel)}
+.qm-stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-bottom:16px}
+.qm-stat,.qm-add-card,.qm-launch-card{border:1px solid var(--line-soft);background:linear-gradient(145deg,var(--panel),var(--surface));border-radius:12px;padding:16px}
+.qm-stat small,.qm-account-balance small{display:block;color:var(--muted);font-size:9px;font-weight:800;letter-spacing:1.4px}
+.qm-stat strong{display:block;font-size:25px;letter-spacing:-.8px;margin:7px 0 2px}
+.qm-stat span{font-size:10px;color:var(--muted)}
+.qm-card-heading h3,.qm-list-head h3{margin:0;font-size:15px}
+.qm-plus{width:32px;height:32px;display:grid;place-items:center;border-radius:9px;background:var(--raised);font-size:20px}
+.qm-add-row{display:flex;gap:8px;margin-top:16px}
+.qm-add-row input{flex:1;min-width:0}
+.qm-secondary{background:var(--surface);border-color:var(--line);color:var(--text)}
+.qm-security,.qm-status{font-size:10px;color:var(--muted);line-height:1.6;margin:10px 0 0}
+.qm-security{max-width:760px}
+.qm-status{color:var(--accent)}
+.qm-list-head{margin:25px 0 12px}
+.qm-list-actions{display:flex;align-items:center;gap:9px}
+.qm-list-actions span{font-size:10px;color:var(--muted)}
+.qm-account-list{display:grid;gap:9px}
+.qm-account-card{display:grid;grid-template-columns:24px 46px minmax(0,1fr) auto auto;align-items:center;gap:13px;padding:13px;border:1px solid var(--line-soft);border-radius:11px;background:rgba(255,255,255,.025);min-width:0}
+.qm-check{display:grid;place-items:center}
+.qm-check input{accent-color:var(--accent);width:15px;height:15px}
+.qm-avatar{width:44px;height:44px;border-radius:11px;object-fit:cover;background:var(--raised);border:1px solid var(--line-soft)}
+.qm-avatar-fallback{display:grid;place-items:center;font-weight:800;font-size:16px}
+.qm-account-info{display:grid;gap:3px;min-width:0}
+.qm-account-info strong{font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.qm-account-info span{font-size:10px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.qm-account-info small{font-size:8px;font-weight:900;letter-spacing:1px}
+.qm-valid{color:#63d89b}.qm-expired{color:#f0a05e}
+.qm-account-balance{text-align:right;min-width:100px}
+.qm-account-balance strong{display:block;font-size:13px}
+.qm-account-balance small{font-size:8px;margin-top:4px}
+.qm-account-actions{display:flex;gap:6px}
+.qm-account-actions button{font-size:10px;padding:6px 9px}
+.qm-account-actions .qm-remove{color:#ef8a8a}
+.qm-empty{display:grid;gap:6px;text-align:center;padding:30px 16px;border:1px dashed var(--line);border-radius:11px;color:var(--muted);font-size:11px}
+.qm-empty strong{color:var(--text);font-size:13px}
+.qm-launch-card{margin-top:16px}
+.qm-launch-row{margin-top:12px}
+.qm-server-list{margin-top:10px}
+@media(max-width:720px){
+  .qm-account-card{grid-template-columns:20px 40px minmax(0,1fr) auto}
+  .qm-avatar{width:40px;height:40px}
+  .qm-account-balance{grid-column:3;grid-row:2;text-align:left}
+  .qm-account-actions{grid-column:4;grid-row:1/3;flex-direction:column}
+}
+@media(max-width:560px){
+  .qm-stats{grid-template-columns:1fr;gap:8px}
+  .qm-stat{padding:12px}
+  .qm-add-row{flex-wrap:wrap}
+  .qm-add-row input{flex-basis:100%}
+  .qm-add-row button{flex:1}
+  .qm-list-head{align-items:flex-start;flex-direction:column}
+  .qm-list-actions{width:100%;justify-content:space-between}
+  .qm-account-card{grid-template-columns:18px 38px minmax(0,1fr);gap:9px;padding:10px}
+  .qm-account-actions{grid-column:2/4;grid-row:auto;flex-direction:row}
+  .qm-account-balance{grid-column:3;grid-row:2}
+  .qm-account-actions button{flex:1}
+  .qm-launch-row{align-items:stretch;flex-direction:column}
+}
+
 </style>
 </head>
 <body>
@@ -492,23 +561,41 @@ html::view-transition,::view-transition,
   <section class="view" id="view-clients"><div class="settings"><h1>Roblox Clients</h1><button onclick="refreshClients()">Refresh</button><div id="clients" class="about" style="margin-top:16px"></div></div></section>
 
   <section class="view" id="view-accounts">
-    <div class="settings">
-      <h1>Accounts</h1>
-      <h3>Add account</h3>
-      <div style="display:flex;gap:8px;margin-bottom:20px">
-        <input id="accName" placeholder="Username">
-        <input id="accCookie" placeholder="Cookie" style="flex:1">
-        <button onclick="addAccount()">Add</button>
+    <div class="settings qm-wrap">
+      <div class="qm-heading">
+        <div><div class="qm-eyebrow">ACCOUNT MANAGEMENT</div><h1>Quill <span>Manager</span></h1>
+        <p>Manage your Roblox accounts in one place.</p></div>
+        <span class="qm-badge">QUILL</span>
       </div>
-      <h3>Select accounts</h3>
-      <div id="accountList" class="about"></div>
-      <h3 style="margin-top:20px">Launch</h3>
-      <div style="display:flex;gap:8px">
-        <input id="placeId" placeholder="Place ID">
-        <button onclick="findServers()">Find lowest-pop server</button>
+      <div class="qm-stats">
+        <div class="qm-stat"><small>ACCOUNTS</small><strong id="qm-count">0</strong><span>Saved on this PC</span></div>
+        <div class="qm-stat"><small>ACTIVE SESSIONS</small><strong id="qm-active">0</strong><span>Verified by Roblox</span></div>
+        <div class="qm-stat"><small>TOTAL ROBUX</small><strong id="qm-robux">—</strong><span>Across refreshed accounts</span></div>
       </div>
-      <div id="serverList" class="about" style="margin-top:12px"></div>
-      <button onclick="launchGroup()">Launch selected accounts</button>
+      <div class="qm-add-card">
+        <div class="qm-card-heading"><div><h3>Add Roblox account</h3><p>Verify your own account using its session value.</p></div><span class="qm-plus">+</span></div>
+        <div class="qm-add-row">
+          <input id="accCookie" type="password" autocomplete="off" spellcheck="false" placeholder="Paste .ROBLOSECURITY value">
+          <button class="qm-secondary" type="button" onclick="toggleCookieVisibility()" id="cookie-visibility">Show</button>
+          <button class="primary" type="button" onclick="addAccount()" id="add-account-button">Verify &amp; Add</button>
+        </div>
+        <p class="qm-security">Your session value is sensitive. It is sent only to Roblox for verification and stored encrypted for your Windows user. Never share it.</p>
+        <p id="accountStatus" class="qm-status">Your Roblox username and avatar are loaded after verification.</p>
+      </div>
+      <div class="qm-list-head">
+        <div><h3>Saved accounts</h3><p>Refresh balances and manage saved sessions.</p></div>
+        <div class="qm-list-actions"><span id="selectedCount">0 selected</span><button type="button" class="qm-secondary" onclick="refreshAllAccounts()" id="refresh-accounts-button">Refresh all</button></div>
+      </div>
+      <div id="accountList" class="qm-account-list"><div class="qm-empty">No accounts added yet.</div></div>
+      <div class="qm-launch-card">
+        <div class="qm-card-heading"><div><h3>Launch destination</h3><p>Choose a place and optional public server.</p></div></div>
+        <div class="qm-add-row qm-launch-row">
+          <input id="placeId" placeholder="Roblox Place ID">
+          <button type="button" class="qm-secondary" onclick="findServers()">Find lowest-pop server</button>
+          <button type="button" class="primary" onclick="launchGroup()">Launch selected</button>
+        </div>
+        <div id="serverList" class="qm-server-list"></div>
+      </div>
     </div>
   </section>
 
@@ -799,25 +886,78 @@ function toggleOutput(){
 }
 
 const selectedAccs = new Set();
-function updateSelectedCount(){ $('selectedCount').textContent = selectedAccs.size + ' selected'; }
+let accountSelectionInitialized = false;
+function updateSelectedCount(){ const el=$('selectedCount'); if(el) el.textContent = selectedAccs.size + ' selected'; }
 function toggleAcc(name, checked){ if(checked) selectedAccs.add(name); else selectedAccs.delete(name); updateSelectedCount(); }
 function selectAllAccounts(){ document.querySelectorAll('.accCheck').forEach(c=>{ c.checked=true; selectedAccs.add(c.value); }); updateSelectedCount(); }
 function clearAccountSelection(){ document.querySelectorAll('.accCheck').forEach(c=>c.checked=false); selectedAccs.clear(); updateSelectedCount(); }
+function updateAccountStats(list){
+  const count=$('qm-count'), active=$('qm-active'), total=$('qm-robux');
+  if(!count||!active||!total) return;
+  count.textContent=list.length;
+  active.textContent=list.filter(a=>!a.expired).length;
+  const values=list.map(a=>Number(a.robux)).filter(n=>Number.isFinite(n)&&n>=0);
+  total.textContent=values.length ? 'R$ '+values.reduce((sum,n)=>sum+n,0).toLocaleString() : '—';
+}
 function renderAccounts(){
   try{
     const list=JSON.parse(lastAccounts);
-    if(!selectedAccs.size && list.length) list.forEach(a=>selectedAccs.add(a.username));
-    $('accountList').innerHTML = list.length ? list.map(a=>
-      '<div class="acc-row"><input type="checkbox" class="accCheck" value="'+esc(a.username)+'"'
-      +(selectedAccs.has(a.username)?' checked':'')+' onchange="toggleAcc(\''+esc(a.username)+'\',this.checked)">'
-      +'<span style="margin-left:8px">'+esc(a.username)+'</span>'
-      +'<button style="margin-left:auto" onclick="delAccount(\''+esc(a.username)+'\')">Remove</button></div>').join('')
-      : 'No accounts added';
-    updateSelectedCount();
+    if(!accountSelectionInitialized){ selectedAccs.clear(); list.forEach(a=>selectedAccs.add(a.username)); accountSelectionInitialized=true; }
+    for(const name of Array.from(selectedAccs)) if(!list.some(a=>a.username===name)) selectedAccs.delete(name);
+    $('accountList').innerHTML = list.length ? list.map(a=>{
+      const name=esc(a.username||'Unknown');
+      const display=esc(a.displayName||a.username||'Roblox account');
+      const avatar=a.avatarUrl
+        ? '<img class="qm-avatar" src="'+esc(a.avatarUrl)+'" alt="" referrerpolicy="no-referrer" onerror="this.style.display=\'none\'">'
+        : '<div class="qm-avatar qm-avatar-fallback">'+esc((a.displayName||a.username||'?').slice(0,1).toUpperCase())+'</div>';
+      const balance=Number(a.robux)>=0 ? 'R$ '+Number(a.robux).toLocaleString() : 'Balance unavailable';
+      return '<article class="qm-account-card">'
+        +'<label class="qm-check"><input type="checkbox" class="accCheck" value="'+name+'"'+(selectedAccs.has(a.username)?' checked':'')+'><span></span></label>'
+        +avatar
+        +'<div class="qm-account-info"><strong>'+display+'</strong><span>@'+name+' · ID '+Number(a.userId||0).toLocaleString()+'</span>'
+        +'<small class="'+(a.expired?'qm-expired':'qm-valid')+'">'+(a.expired?'SESSION EXPIRED':'SESSION VERIFIED')+'</small></div>'
+        +'<div class="qm-account-balance"><strong>'+balance+'</strong><small>ROBUX BALANCE</small></div>'
+        +'<div class="qm-account-actions"><button type="button" data-account-action="refresh" data-user="'+name+'">Refresh</button><button type="button" class="qm-remove" data-account-action="remove" data-user="'+name+'">Remove</button></div>'
+        +'</article>';
+    }).join('') : '<div class="qm-empty"><strong>No accounts saved yet.</strong><span>Add an account above to see its profile, status and Robux balance.</span></div>';
+    updateSelectedCount(); updateAccountStats(list);
   }catch(e){}
 }
-function addAccount(){ bridge.addAccount($('accName').value.trim(), $('accCookie').value.trim()); $('accName').value=''; $('accCookie').value=''; }
-function delAccount(name){ bridge.delAccount(name); }
+function toggleCookieVisibility(){
+  const input=$('accCookie'), button=$('cookie-visibility');
+  input.type=input.type==='password'?'text':'password';
+  button.textContent=input.type==='password'?'Show':'Hide';
+}
+function addAccount(){
+  const input=$('accCookie'), button=$('add-account-button'), status=$('accountStatus');
+  const cookie=input.value.trim();
+  if(!cookie) return toast('Paste your .ROBLOSECURITY value first.');
+  button.disabled=true; button.textContent='Verifying…';
+  status.textContent='Checking the session with Roblox…';
+  bridge.addAccount(cookie);
+  input.value=''; input.type='password'; $('cookie-visibility').textContent='Show';
+}
+function refreshAccount(name){ bridge.refreshAccount(name); }
+function refreshAllAccounts(){
+  const button=$('refresh-accounts-button');
+  button.disabled=true; button.textContent='Refreshing…';
+  bridge.refreshAccounts();
+}
+function delAccount(name){
+  if(!confirm('Remove @'+name+' and its saved session from this PC?')) return;
+  bridge.delAccount(name);
+}
+$('accountList').addEventListener('change',e=>{
+  const input=e.target.closest('.accCheck');
+  if(input) toggleAcc(input.value,input.checked);
+});
+$('accountList').addEventListener('click',e=>{
+  const button=e.target.closest('button[data-account-action]');
+  if(!button) return;
+  const name=button.dataset.user, action=button.dataset.accountAction;
+  if(action==='refresh'){ button.disabled=true; button.textContent='Checking…'; refreshAccount(name); }
+  if(action==='remove') delAccount(name);
+});
 function selectedAccounts(){ return Array.from(selectedAccs); }
 function findServers(){ settings.placeId=$('placeId').value.trim(); try{localStorage.setItem('mSettings',JSON.stringify(settings));}catch(e){} bridge.servers(settings.placeId); setStatus('Finding servers...'); }
 function renderServers(){
@@ -916,7 +1056,9 @@ window.bridge = {
   save(name,code){post({type:'save',name:name,code:code})},
   saveAll(tabs){post({type:'saveAll',tabs:JSON.stringify(tabs)})},
   accounts(){post({type:'accounts'})},
-  addAccount(username,cookie){post({type:'addAccount',username:username,cookie:cookie})},
+  addAccount(cookie){post({type:'addAccount',cookie:cookie})},
+  refreshAccount(username){post({type:'refreshAccount',username:username})},
+  refreshAccounts(){post({type:'refreshAccounts'})},
   delAccount(username){post({type:'delAccount',username:username})},
   servers(placeId){post({type:'servers',placeId:placeId})},
   launchGroup(placeId,jobId,users){post({type:'launchGroup',placeId:placeId,jobId:jobId,users:users})}
@@ -925,6 +1067,14 @@ window.onHostMessage = function(raw){
   const e = (typeof raw === 'string') ? JSON.parse(raw) : raw;
   if(e.type==='clients'){ lastClients=JSON.stringify(e.clients); renderClients(lastClients); updateStats(); }
   else if(e.type==='accounts'){ lastAccounts=JSON.stringify(e.accounts); renderAccounts(); }
+  else if(e.type==='accountResult'){
+    const status=$('accountStatus'), add=$('add-account-button'), refresh=$('refresh-accounts-button');
+    if(status) status.textContent=e.message||'Account operation completed.';
+    if(add){ add.disabled=false; add.textContent='Verify & Add'; }
+    if(refresh){ refresh.disabled=false; refresh.textContent='Refresh all'; }
+    document.querySelectorAll('[data-account-action="refresh"]').forEach(b=>{ b.disabled=false; b.textContent='Refresh'; });
+    if(e.message) toast(e.message);
+  }
   else if(e.type==='servers'){ lastServers=JSON.stringify(e.servers); renderServers(); setStatus(e.error||'Servers loaded'); }
   else if(e.type==='log'){ appendLog((e.text||'').replace('Quorum','').replace('Rosemary','')); }
   else if(e.type==='result' && e.ok===false){ setStatus('Error: '+(e.error||'failed')); toast('Error: '+(e.error||'failed')); }

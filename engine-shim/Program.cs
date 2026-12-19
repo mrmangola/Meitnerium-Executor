@@ -5,6 +5,7 @@ using System.IO;
 using System.Linq;
 using System.Net.Http;
 using System.Text.Json;
+using System.Security.Cryptography;
 using System.Threading.Tasks;
 using QuorumAPI;
 
@@ -12,15 +13,24 @@ namespace EngineShim
 {
     internal sealed class Account
     {
-        public string username { get; set; }
-        public string cookie { get; set; }
+        public string username { get; set; } = "";
+        public string cookie { get; set; } = "";
+        public long userId { get; set; }
+        public string displayName { get; set; } = "";
+        public long robux { get; set; } = -1;
+        public string avatarUrl { get; set; } = "";
+        public bool expired { get; set; }
     }
 
     internal static class Program
     {
         private static QuorumModule quorum;
-        private static readonly string AccountsPath =
+        private static readonly string AccountsDirectory =
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Meitnerium");
+        private static readonly string AccountsPath = Path.Combine(AccountsDirectory, "accounts.dat");
+        private static readonly string LegacyAccountsPath =
             Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "accounts.json");
+        private static readonly HttpClient RobloxHttp = new HttpClient { Timeout = TimeSpan.FromSeconds(12) };
 
         private static void Reply(object value)
         {
@@ -42,19 +52,130 @@ namespace EngineShim
 
         private static List<Account> LoadAccounts()
         {
-            try { return JsonSerializer.Deserialize<List<Account>>(File.ReadAllText(AccountsPath)) ?? new List<Account>(); }
-            catch { return new List<Account>(); }
+            try
+            {
+                if (File.Exists(AccountsPath))
+                {
+                    byte[] plain = ProtectedData.Unprotect(File.ReadAllBytes(AccountsPath), null, DataProtectionScope.CurrentUser);
+                    return JsonSerializer.Deserialize<List<Account>>(plain) ?? new List<Account>();
+                }
+            }
+            catch { }
+
+            // Migrate the old plaintext store once. Remove it only after encrypted save succeeds.
+            try
+            {
+                if (File.Exists(LegacyAccountsPath))
+                {
+                    var legacy = JsonSerializer.Deserialize<List<Account>>(File.ReadAllText(LegacyAccountsPath)) ?? new List<Account>();
+                    if (SaveAccounts(legacy)) File.Delete(LegacyAccountsPath);
+                    return legacy;
+                }
+            }
+            catch { }
+            return new List<Account>();
         }
 
-        private static void SaveAccounts(List<Account> list)
+        private static bool SaveAccounts(List<Account> list)
         {
-            File.WriteAllText(AccountsPath, JsonSerializer.Serialize(list));
+            try
+            {
+                Directory.CreateDirectory(AccountsDirectory);
+                byte[] plain = JsonSerializer.SerializeToUtf8Bytes(list);
+                byte[] protectedBytes = ProtectedData.Protect(plain, null, DataProtectionScope.CurrentUser);
+                string temp = AccountsPath + ".tmp";
+                File.WriteAllBytes(temp, protectedBytes);
+                File.Move(temp, AccountsPath, true);
+                return true;
+            }
+            catch { return false; }
         }
 
         private static void SendAccounts()
         {
-            var list = LoadAccounts().Select(a => new { username = a.username }).ToArray();
+            // Never send session values back to the WebView.
+            var list = LoadAccounts().Select(a => new
+            {
+                username = a.username,
+                displayName = a.displayName,
+                userId = a.userId,
+                robux = a.robux,
+                avatarUrl = a.avatarUrl,
+                expired = a.expired
+            }).ToArray();
             Reply(new { type = "accounts", accounts = list });
+        }
+
+        private static string CleanCookie(string value)
+        {
+            string cookie = (value ?? "").Trim();
+            int start = cookie.IndexOf(".ROBLOSECURITY=", StringComparison.OrdinalIgnoreCase);
+            if (start >= 0) cookie = cookie.Substring(start + ".ROBLOSECURITY=".Length);
+            else if (cookie.StartsWith("ROBLOSECURITY=", StringComparison.OrdinalIgnoreCase))
+                cookie = cookie.Substring("ROBLOSECURITY=".Length);
+            int end = cookie.IndexOf(';');
+            if (end >= 0) cookie = cookie.Substring(0, end);
+            return cookie.Trim().Trim('"').Trim();
+        }
+
+        private static async Task<long> FetchRobux(string cookie, long userId)
+        {
+            try
+            {
+                using var request = new HttpRequestMessage(HttpMethod.Get,
+                    $"https://economy.roblox.com/v1/users/{userId}/currency");
+                request.Headers.TryAddWithoutValidation("Cookie", ".ROBLOSECURITY=" + cookie);
+                using var response = await RobloxHttp.SendAsync(request);
+                if (!response.IsSuccessStatusCode) return -1;
+                using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+                return json.RootElement.GetProperty("robux").GetInt64();
+            }
+            catch { return -1; }
+        }
+
+        private static async Task<string> FetchAvatar(string userId)
+        {
+            try
+            {
+                using var response = await RobloxHttp.GetAsync(
+                    $"https://thumbnails.roblox.com/v1/users/avatar-headshot?userIds={userId}&size=150x150&format=Png&isCircular=false");
+                if (!response.IsSuccessStatusCode) return "";
+                using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+                var data = json.RootElement.GetProperty("data");
+                return data.GetArrayLength() > 0 ? data[0].GetProperty("imageUrl").GetString() ?? "" : "";
+            }
+            catch { return ""; }
+        }
+
+        // Session values are sent only to Roblox profile, currency and thumbnail endpoints.
+        // They are never logged or returned to the UI.
+        private static async Task<string?> RefreshAccount(Account account)
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Get, "https://users.roblox.com/v1/users/authenticated");
+            request.Headers.TryAddWithoutValidation("Cookie", ".ROBLOSECURITY=" + account.cookie);
+            using var response = await RobloxHttp.SendAsync(request);
+
+            if (response.StatusCode == System.Net.HttpStatusCode.Unauthorized ||
+                response.StatusCode == System.Net.HttpStatusCode.Forbidden)
+            {
+                account.expired = true;
+                return "That Roblox session is invalid or expired.";
+            }
+            if ((int)response.StatusCode == 429)
+                return "Roblox is rate-limiting account checks. Wait a little and retry.";
+            if (!response.IsSuccessStatusCode)
+                return $"Roblox profile check failed (HTTP {(int)response.StatusCode}).";
+
+            using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+            var root = json.RootElement;
+            account.userId = root.GetProperty("id").GetInt64();
+            account.username = root.GetProperty("name").GetString() ?? account.username;
+            account.displayName = root.TryGetProperty("displayName", out var display)
+                ? display.GetString() ?? account.username : account.username;
+            account.expired = false;
+            account.robux = await FetchRobux(account.cookie, account.userId);
+            account.avatarUrl = await FetchAvatar(account.userId.ToString());
+            return null;
         }
 
         private static string FindPlayer()
@@ -181,26 +302,87 @@ namespace EngineShim
                         case "accounts": SendAccounts(); break;
                         case "addAccount":
                         {
-                            string name = GetStr(root,"username","");
-                            if (!string.IsNullOrWhiteSpace(name))
+                            string cookie = CleanCookie(GetStr(root, "cookie", ""));
+                            if (cookie.Length < 20 || cookie.Length > 8192)
                             {
-                                var list = LoadAccounts();
-                                if (list.All(a => a.username != name))
-                                {
-                                    list.Add(new Account { username = name, cookie = GetStr(root,"cookie","") });
-                                    SaveAccounts(list);
-                                }
+                                Reply(new { type = "accountResult", op = "addAccount", ok = false, message = "Paste a valid .ROBLOSECURITY value." });
+                                break;
+                            }
+
+                            var candidate = new Account { cookie = cookie };
+                            string? error = await RefreshAccount(candidate);
+                            if (error != null || candidate.userId <= 0)
+                            {
+                                Reply(new { type = "accountResult", op = "addAccount", ok = false, message = error ?? "Roblox could not verify that session." });
+                                break;
+                            }
+
+                            var list = LoadAccounts();
+                            var existing = list.FirstOrDefault(a => a.userId == candidate.userId);
+                            if (existing != null)
+                            {
+                                existing.cookie = candidate.cookie;
+                                existing.username = candidate.username;
+                                existing.displayName = candidate.displayName;
+                                existing.robux = candidate.robux;
+                                existing.avatarUrl = candidate.avatarUrl;
+                                existing.expired = false;
+                            }
+                            else list.Insert(0, candidate);
+
+                            if (!SaveAccounts(list))
+                            {
+                                Reply(new { type = "accountResult", op = "addAccount", ok = false, message = "Could not save this account securely on Windows." });
+                                break;
                             }
                             SendAccounts();
+                            Reply(new { type = "accountResult", op = "addAccount", ok = true, message = $"Verified @{candidate.username}." });
+                            break;
+                        }
+                        case "refreshAccount":
+                        {
+                            string name = GetStr(root, "username", "");
+                            var list = LoadAccounts();
+                            var account = list.FirstOrDefault(a => string.Equals(a.username, name, StringComparison.OrdinalIgnoreCase));
+                            if (account == null)
+                            {
+                                Reply(new { type = "accountResult", op = "refreshAccount", ok = false, message = "Account not found." });
+                                break;
+                            }
+                            string? error = await RefreshAccount(account);
+                            SaveAccounts(list);
+                            SendAccounts();
+                            Reply(new { type = "accountResult", op = "refreshAccount", ok = error == null, message = error ?? $"Updated @{account.username}." });
+                            break;
+                        }
+                        case "refreshAccounts":
+                        {
+                            var list = LoadAccounts();
+                            int updated = 0;
+                            int failed = 0;
+                            foreach (var account in list)
+                            {
+                                string? error = await RefreshAccount(account);
+                                if (error == null) updated++; else failed++;
+                                await Task.Delay(350);
+                            }
+                            SaveAccounts(list);
+                            SendAccounts();
+                            Reply(new { type = "accountResult", op = "refreshAccounts", ok = failed == 0, message = $"Updated {updated} account(s); {failed} need attention." });
                             break;
                         }
                         case "delAccount":
                         {
-                            string name = GetStr(root,"username","");
+                            string name = GetStr(root, "username", "");
                             var list = LoadAccounts();
-                            list.RemoveAll(a => a.username == name);
-                            SaveAccounts(list);
+                            list.RemoveAll(a => string.Equals(a.username, name, StringComparison.OrdinalIgnoreCase));
+                            if (!SaveAccounts(list))
+                            {
+                                Reply(new { type = "accountResult", op = "delAccount", ok = false, message = "Could not update the encrypted account store." });
+                                break;
+                            }
                             SendAccounts();
+                            Reply(new { type = "accountResult", op = "delAccount", ok = true, message = "Account removed." });
                             break;
                         }
                         case "servers": await FetchServers(GetStr(root,"placeId","")); break;
