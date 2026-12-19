@@ -209,6 +209,7 @@ fn main() {
         })
         .with_ipc_handler(move |request| {
             let msg = request.body();
+            let manager_proxy = proxy.clone();
             let parsed: serde_json::Value = match serde_json::from_str(msg) { Ok(v) => v, Err(_) => return };
             let kind = parsed.get("type").and_then(|v| v.as_str()).unwrap_or("");
             match kind {
@@ -258,6 +259,59 @@ fn main() {
                     }
                 }
                 "openFile" => { /* file listing is local to the UI; nothing to forward */ }
+                // Quill account manager integration.
+                "openManager" => {
+                    let exe_dir = std::env::current_exe()
+                        .ok().and_then(|p| p.parent().map(|d| d.to_path_buf()));
+                    let mut quill = exe_dir.as_ref().map(|d| d.join("Quill.exe"));
+                    if quill.as_ref().map(|p| !p.exists()).unwrap_or(true) {
+                        quill = Some(std::path::PathBuf::from(
+                            r"C:\Users\wolfg\Downloads\Quill.exe"));
+                    }
+                    if let Some(q) = quill {
+                        if q.exists() { let _ = Command::new(q).spawn(); }
+                    }
+                }
+                "importQuill" => {
+                    let appdata = std::env::var("APPDATA").unwrap_or_default();
+                    let qfile = std::path::Path::new(&appdata).join("UL").join("CookieAccess.json");
+                    let exe_dir = std::env::current_exe()
+                        .ok().and_then(|p| p.parent().map(|d| d.to_path_buf()));
+                    let mut count = 0usize;
+                    let mut accounts: Vec<serde_json::Value> = Vec::new();
+                    if let (Some(dir), Ok(text)) = (exe_dir, std::fs::read_to_string(&qfile)) {
+                        if let Ok(rows) = serde_json::from_str::<Vec<serde_json::Value>>(&text) {
+                            let acc_path = dir.join("accounts.json");
+                            accounts = std::fs::read_to_string(&acc_path)
+                                .ok().and_then(|s| serde_json::from_str(&s).ok())
+                                .unwrap_or_default();
+                            for r in rows {
+                                let name = r.get("Name").and_then(|v| v.as_str())
+                                    .unwrap_or("").trim().to_string();
+                                let cookie = r.get("Cookie").and_then(|v| v.as_str())
+                                    .unwrap_or("").trim().to_string();
+                                if name.is_empty() || cookie.is_empty() { continue; }
+                                if accounts.iter().any(|a|
+                                    a.get("username").and_then(|v| v.as_str()) == Some(name.as_str())) {
+                                    continue;
+                                }
+                                accounts.push(serde_json::json!({
+                                    "username": name, "cookie": cookie
+                                }));
+                                count += 1;
+                            }
+                            let _ = std::fs::write(&acc_path,
+                                serde_json::to_string(&accounts).unwrap_or_default());
+                        }
+                    }
+                    let list: Vec<serde_json::Value> = accounts.iter()
+                        .filter_map(|a| a.get("username").cloned())
+                        .map(|u| serde_json::json!({ "username": u })).collect();
+                    let _ = manager_proxy.send_event(UserEvent::Host(
+                        serde_json::json!({ "type": "accounts", "accounts": list }).to_string()));
+                    let _ = manager_proxy.send_event(UserEvent::Host(
+                        serde_json::json!({ "type": "result", "op": "importQuill", "ok": true, "count": count }).to_string()));
+                }
                 _ => {
                     // The engine shim reads "op"; the UI bridge uses "type".
                     let normalized = match serde_json::from_str::<serde_json::Value>(msg) {
