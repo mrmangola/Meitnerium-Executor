@@ -8,11 +8,11 @@
   </PropertyGroup>
   <ItemGroup>
     <Reference Include="QuorumAPI">
-      <HintPath>C:\Users\wolfg\Downloads\QuorumAPI.dll</HintPath>
+      <HintPath>vendor\QuorumAPI.dll</HintPath>
       <Private>true</Private>
     </Reference>
     <Reference Include="Newtonsoft.Json">
-      <HintPath>C:\Users\wolfg\Downloads\Newtonsoft.Json.dll</HintPath>
+      <HintPath>vendor\Newtonsoft.Json.dll</HintPath>
       <Private>true</Private>
     </Reference>
   </ItemGroup>
