@@ -9,11 +9,11 @@
   --bg:#050506; --panel:#0b0b0c; --surface:#121214; --raised:#171719;
   --line:rgba(255,255,255,.14); --line-soft:rgba(255,255,255,.07);
   --text:#f2f2f3; --muted:#9a9a9e; --white:#fff;
-  --kw:#c586f0; --str:#ce9178; --num:#d19a66; --com:#6a9955; --built:#4ec9b0; --fn:#dcdcaa; --mem:#9cdcfe;
+  --kw:#fff; --str:#c8c8cc; --num:#b9b9be; --com:#75757b; --built:#e2e2e6; --fn:#f0f0f2; --mem:#c4c4c9;
 }
 *{box-sizing:border-box}
-html,body{height:100%;margin:0;border-radius:28px;overflow:hidden}
-body{background:var(--bg);border-radius:28px;overflow:hidden;color:var(--text);font:14px/1.45 "Bahnschrift","Segoe UI",system-ui,sans-serif;overflow:hidden;display:flex;flex-direction:column;letter-spacing:.1px}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--text);font:14px/1.45 "Segoe UI",system-ui,-apple-system,sans-serif;overflow:hidden;display:flex;flex-direction:column;letter-spacing:.1px}
 ::selection{background:rgba(255,255,255,.24);color:#000}
 ::-webkit-scrollbar{width:9px;height:9px}
 ::-webkit-scrollbar-track{background:transparent}
@@ -29,66 +29,29 @@ input{background:var(--surface);border:1px solid var(--line);border-radius:8px;p
 input:focus{border-color:rgba(255,255,255,.45)}
 label{user-select:none}
 
-/* loader: orbit rings, letter-by-letter title, iris-open exit */
-@property --hole{syntax:'<percentage>';inherits:false;initial-value:0%}
-#loader{--hole:0%;position:fixed;inset:0;z-index:3000;display:flex;align-items:center;justify-content:center;overflow:hidden;
-  background:radial-gradient(ellipse at 50% 42%,#0e0e13 0%,#040405 60%,#000 100%);
-  -webkit-mask-image:radial-gradient(circle at 50% 50%,transparent calc(var(--hole) - 2%),#000 var(--hole));
-  mask-image:radial-gradient(circle at 50% 50%,transparent calc(var(--hole) - 2%),#000 var(--hole));
-  transition:--hole 1.05s cubic-bezier(.72,0,.18,1),opacity .4s ease .75s,visibility 0s linear 1.2s}
-#loader.hidden{--hole:146%;opacity:0;visibility:hidden;pointer-events:none}
-.ld-grid{position:absolute;inset:-48px;background-image:linear-gradient(rgba(255,255,255,.055) 1px,transparent 1px),linear-gradient(90deg,rgba(255,255,255,.055) 1px,transparent 1px);background-size:48px 48px;
-  -webkit-mask-image:radial-gradient(ellipse 60% 55% at 50% 45%,#000,transparent 75%);mask-image:radial-gradient(ellipse 60% 55% at 50% 45%,#000,transparent 75%);animation:gridDrift 6s linear infinite}
-.ld-aura{position:absolute;left:50%;top:42%;width:640px;height:640px;margin:-320px 0 0 -320px;border-radius:50%;background:radial-gradient(circle,color-mix(in srgb,var(--accent) 24%,transparent),transparent 62%);filter:blur(30px);animation:aura 4s ease-in-out infinite}
-.ld-scan{position:absolute;left:0;right:0;top:-160px;height:160px;background:linear-gradient(180deg,transparent,rgba(255,255,255,.05),transparent);animation:scan 3.2s linear infinite}
-.ld-stage{position:relative;z-index:1;display:flex;flex-direction:column;align-items:center;transition:transform .95s cubic-bezier(.72,0,.18,1),opacity .6s ease .15s,filter .8s ease}
-#loader.hidden .ld-stage{transform:scale(1.4);opacity:0;filter:blur(10px)}
-.ld-emblem{position:relative;width:240px;height:240px;display:grid;place-items:center}
-.ld-rings{position:absolute;inset:0;width:100%;height:100%;overflow:visible;animation:ringsIn 1.2s var(--ease) both}
-.ld-rings circle{fill:none;transform-box:fill-box;transform-origin:center}
-.ld-rings .r0{stroke:rgba(255,255,255,.08);stroke-width:1}
-.ld-rings .r1{stroke:rgba(255,255,255,.3);stroke-width:1.3;stroke-dasharray:1.5 9;stroke-linecap:round;animation:spin 30s linear infinite}
-.ld-rings .r2{stroke:var(--accent);stroke-width:2;stroke-linecap:round;stroke-dasharray:120 460;animation:spin 2.4s linear infinite;filter:drop-shadow(0 0 5px var(--accent))}
-.ld-rings .r3{stroke:var(--accent2);stroke-width:1.5;stroke-linecap:round;stroke-dasharray:60 430;opacity:.85;animation:spin 3.6s linear infinite reverse}
-.ld-rings .orb{transform-box:view-box;transform-origin:120px 120px}
-.ld-rings .orb circle{fill:#fff;stroke:none;filter:drop-shadow(0 0 5px #fff)}
-.ld-rings .o1{animation:spin 5.5s linear infinite}
-.ld-rings .o2{animation:spin 8s linear infinite reverse}
-.ld-flash{position:absolute;inset:18px;border-radius:50%;border:2px solid var(--accent);opacity:0;pointer-events:none}
-#loader.done .ld-flash{animation:flash .75s ease-out}
-.loader-logo{position:relative;display:flex;align-items:center;justify-content:center;animation:logoIn 1.1s ease both,logoPulse 3.2s ease-in-out 1.2s infinite}
-.loader-logo img{width:150px;height:150px;display:block;transform-origin:50% 50%;animation:spinAccel 2.4s cubic-bezier(.55,0,.9,.35) forwards,logoFire 1.1s ease-in-out infinite alternate;filter:drop-shadow(0 0 14px rgba(255,130,40,.55))}
-.fire-field{position:absolute;left:50%;top:50%;width:140px;height:140px;transform:translate(-50%,-50%);pointer-events:none}
-.spark{position:absolute;left:50%;top:50%;width:3px;height:3px;border-radius:50%;background:#fff;box-shadow:0 0 6px 2px #ff9a3c,0 0 16px 5px rgba(255,60,0,.55);animation:sparkFly var(--dur) ease-out var(--delay) infinite}
-.spark.core{width:6px;height:6px;box-shadow:0 0 10px 3px #ffb347,0 0 26px 9px rgba(255,60,0,.7);animation:corePulse .45s ease-in-out infinite alternate}
-@keyframes spinAccel{0%{transform:rotate(0)}25%{transform:rotate(48deg)}55%{transform:rotate(210deg)}100%{transform:rotate(1440deg)}}
-@keyframes logoFire{from{filter:drop-shadow(0 0 10px rgba(255,130,40,.4))}to{filter:drop-shadow(0 0 26px rgba(255,90,20,.85))}}
-@keyframes sparkFly{0%{opacity:0;transform:rotate(var(--ang)) translateX(18px) scale(.4)}12%{opacity:1}100%{opacity:0;transform:rotate(var(--ang)) translateX(var(--dist)) scale(.1)}}
-@keyframes corePulse{from{transform:scale(.75);opacity:.65}to{transform:scale(1.25);opacity:1}}
-.ld-title{display:flex;margin-top:14px;padding-left:.38em;font:600 26px/1 "Bahnschrift","Segoe UI",system-ui,sans-serif;letter-spacing:.38em;color:#fff}
-.ld-title span{display:inline-block;animation:letterIn .8s var(--ease) both,letterGlow 2.6s ease-in-out infinite}
-.loader-sub{margin-top:12px;padding-left:.42em;font-size:11px;letter-spacing:.42em;color:#cfcfd4;animation:fadeUp .8s var(--ease) 1.1s both}
-.loader-track{width:300px;height:2px;margin-top:36px;border-radius:2px;background:rgba(255,255,255,.1);position:relative;animation:fadeUp .8s var(--ease) .9s both}
-.loader-fill{height:100%;width:0;border-radius:2px;background:linear-gradient(90deg,var(--accent2),var(--accent));position:relative;box-shadow:0 0 14px var(--accent)}
-.loader-fill::after{content:"";position:absolute;right:-3px;top:50%;width:7px;height:7px;margin-top:-3.5px;border-radius:50%;background:#fff;box-shadow:0 0 12px 2px var(--accent)}
-.ld-meta{width:300px;display:flex;justify-content:space-between;margin-top:14px;font:11px "Consolas",monospace;color:#7b7b80;animation:fadeUp .8s var(--ease) 1s both}
-#ldPct{color:#d6d6db}
-.loader-status.swap{animation:statusIn .4s var(--ease)}
-.particle{position:absolute;width:2px;height:2px;border-radius:50%;background:#fff;opacity:.3;animation:drift 4s ease-in-out infinite}
-.particle.acc{background:var(--accent);width:3px;height:3px}
-@keyframes spin{to{transform:rotate(360deg)}}
-@keyframes ringsIn{from{opacity:0;transform:scale(.6) rotate(-40deg)}to{opacity:1;transform:none}}
-@keyframes logoIn{from{opacity:0;filter:blur(8px);transform:scale(.85)}to{opacity:1;filter:blur(0);transform:none}}
-@keyframes logoPulse{0%,100%{transform:scale(1)}50%{transform:scale(1.045)}}
-@keyframes letterIn{from{opacity:0;transform:translateY(16px) scale(.9);filter:blur(8px)}to{opacity:1;transform:none;filter:blur(0)}}
-@keyframes letterGlow{0%,100%{text-shadow:0 0 0 transparent}50%{text-shadow:0 0 18px var(--accent)}}
-@keyframes fadeUp{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
-@keyframes statusIn{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
-@keyframes flash{0%{opacity:.9;transform:scale(.7)}100%{opacity:0;transform:scale(2.6)}}
-@keyframes aura{0%,100%{opacity:.55;transform:scale(.94)}50%{opacity:1;transform:scale(1.06)}}
-@keyframes scan{to{transform:translateY(calc(100vh + 320px))}}
-@keyframes gridDrift{to{transform:translate(48px,48px)}}
-@keyframes drift{0%{transform:translateY(0);opacity:.04}50%{opacity:.4}100%{transform:translateY(-70px);opacity:0}}
+/* loader: minimal, pieces fly together */
+#loader{position:fixed;inset:0;z-index:3000;display:flex;align-items:center;justify-content:center;overflow:hidden;background:#050506;
+  transition:opacity .55s ease,visibility 0s linear .55s}
+#loader.hidden{opacity:0;visibility:hidden;pointer-events:none}
+.ld-stage{display:flex;flex-direction:column;align-items:center;transition:transform .55s cubic-bezier(.4,0,.2,1)}
+#loader.hidden .ld-stage{transform:scale(1.04)}
+.ld-logo{position:relative;width:120px;height:120px}
+.ld-logo img{display:none}
+.ld-tile{animation:slideIn 1.1s cubic-bezier(.16,1,.3,1) both}
+.ld-logo.set{animation:pop .5s cubic-bezier(.3,1.6,.5,1)}
+.ld-tile{position:absolute;background-repeat:no-repeat;background-size:120px 120px}
+.ld-title{display:flex;margin-top:26px;padding-left:.34em;font:600 20px/1 "Segoe UI",system-ui,sans-serif;letter-spacing:.34em;color:#fff}
+.ld-title{opacity:0;animation:fadeUp .8s cubic-bezier(.2,.7,.2,1) 1.1s forwards}
+.ld-track{width:140px;height:1px;margin-top:30px;background:rgba(255,255,255,.12);overflow:hidden;opacity:0;animation:fadeIn .6s ease 1.5s forwards}
+.ld-fill{height:100%;width:0;background:#fff}
+@keyframes slideIn{
+  0%{opacity:0;filter:blur(6px);transform:translate(var(--x),var(--y))}
+  30%{opacity:1}
+  100%{opacity:1;filter:blur(0);transform:none}}
+@keyframes pop{50%{transform:scale(1.06)}}
+@keyframes fadeUp{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+@keyframes fadeIn{to{opacity:1}}
+@media (prefers-reduced-motion:reduce){.ld-tile,.ld-title{animation:none;opacity:1}}
 
 /* chrome */
 .titlebar{height:46px;display:flex;align-items:center;padding:0 14px;background:var(--panel);border-bottom:1px solid var(--line-soft);user-select:none}
@@ -118,7 +81,7 @@ label{user-select:none}
 /* home */
 .home{padding:46px 56px;display:flex;gap:44px;overflow:auto;width:100%}
 .hero{flex:1;min-width:0}
-.home-title{font:600 68px/1 "Bahnschrift","Segoe UI";letter-spacing:-2px;margin:0;color:#fff}
+.home-title{font:600 68px/1 "Segoe UI",system-ui,sans-serif;letter-spacing:-2px;margin:0;color:#fff}
 .wordmark .sub{display:block;margin-top:10px;font-size:12px;letter-spacing:.28em;color:var(--muted)}
 .readout{display:flex;gap:36px;margin:30px 0;padding:16px 0;border-top:1px solid var(--line-soft);border-bottom:1px solid var(--line-soft)}
 .stat b{display:block;font:400 26px/1 "Consolas",monospace;color:#fff}
@@ -189,12 +152,12 @@ body[data-theme="graphite"]{--bg:#0a0b0e;--panel:#101217;--surface:#171a21;--rai
 body[data-theme="silver"]{--bg:#16171a;--panel:#1e1f23;--surface:#27292e;--raised:#303238;--line:rgba(255,255,255,.2);--line-soft:rgba(255,255,255,.1);--muted:#b0b1b8;--glass:rgba(30,31,35,.72);--ring:rgba(255,255,255,.18)}
 
 /* ambient backdrop */
-body::before{content:"";position:fixed;inset:0;z-index:-2;pointer-events:none;border-radius:28px;
+body::before{content:"";position:fixed;inset:0;z-index:-2;pointer-events:none;
   background:
     radial-gradient(900px 520px at 78% -8%,color-mix(in srgb,var(--accent) 13%,transparent),transparent 62%),
     radial-gradient(700px 480px at -6% 108%,color-mix(in srgb,var(--accent2) 9%,transparent),transparent 60%),
     var(--bg)}
-body::after{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;opacity:.5;border-radius:28px;
+body::after{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;opacity:.5;
   background-image:linear-gradient(var(--line-soft) 1px,transparent 1px),linear-gradient(90deg,var(--line-soft) 1px,transparent 1px);
   background-size:44px 44px;
   -webkit-mask-image:radial-gradient(ellipse 70% 60% at 50% 30%,#000 10%,transparent 75%);mask-image:radial-gradient(ellipse 70% 60% at 50% 30%,#000 10%,transparent 75%)}
@@ -401,10 +364,71 @@ body.no-blur *{-webkit-backdrop-filter:none!important;backdrop-filter:none!impor
 ::view-transition-new(root){z-index:2}
 .theme-ripple{position:fixed;inset:0;z-index:9000;pointer-events:none}
 
-/* Keep view transitions transparent: WebView2 snapshots otherwise flash white. */
-html::view-transition,::view-transition,
-::view-transition-old(root),::view-transition-new(root){background:transparent !important;}
+/* nav lives inside the top bar */
+.titlebar{height:54px;padding:0 14px}
+.titlebar .nav{height:100%;padding:0;background:none;border:0;-webkit-backdrop-filter:none;backdrop-filter:none}
+.titlebar .nav::after{display:none}
+.titlebar .nav{height:auto;padding:4px;gap:2px;border-radius:999px;background:linear-gradient(160deg,rgba(255,255,255,.07),rgba(255,255,255,.02));border:1px solid var(--ring);box-shadow:0 8px 22px -14px #000}
+.titlebar .nav button{border-radius:999px;padding:6px 15px;font-size:13px;font-weight:500;color:var(--muted);transition:color .18s}
+.titlebar .nav button:hover{background:transparent;color:var(--text)}
+.titlebar .nav button.active{color:#fff}
+.titlebar .nav button.active svg.i{color:var(--accent);filter:drop-shadow(0 0 4px var(--accent))}
+.titlebar .nav .ind.pill{border-radius:999px;background:linear-gradient(180deg,rgba(255,255,255,.1),rgba(255,255,255,.03));box-shadow:0 0 0 1px var(--ring) inset,0 0 18px -6px var(--accent)}
+.titlebar .nav .ind.pill::after{display:block;left:34%;right:34%;bottom:0;height:2px;border-radius:2px;background:linear-gradient(90deg,transparent,var(--accent),transparent);box-shadow:0 0 10px var(--accent)}
+@media (max-width:1000px){.tagchip{display:none}}
 
+/* Original Meitnerium intro animation. */
+#loader{--hole:0%;position:fixed;inset:0;z-index:3000;display:flex;align-items:center;justify-content:center;overflow:hidden;
+  background:radial-gradient(ellipse at 50% 42%,#0e0e13 0%,#040405 60%,#000 100%);
+  -webkit-mask-image:radial-gradient(circle at 50% 50%,transparent calc(var(--hole) - 2%),#000 var(--hole));
+  mask-image:radial-gradient(circle at 50% 50%,transparent calc(var(--hole) - 2%),#000 var(--hole));
+  transition:--hole 1.05s cubic-bezier(.72,0,.18,1),opacity .4s ease .75s,visibility 0s linear 1.2s}
+#loader.hidden{--hole:146%;opacity:0;visibility:hidden;pointer-events:none}
+.ld-grid{position:absolute;inset:-48px;background-image:linear-gradient(rgba(255,255,255,.055) 1px,transparent 1px),linear-gradient(90deg,rgba(255,255,255,.055) 1px,transparent 1px);background-size:48px 48px;
+  -webkit-mask-image:radial-gradient(ellipse 60% 55% at 50% 45%,#000,transparent 75%);mask-image:radial-gradient(ellipse 60% 55% at 50% 45%,#000,transparent 75%);animation:gridDrift 6s linear infinite}
+.ld-aura{position:absolute;left:50%;top:42%;width:640px;height:640px;margin:-320px 0 0 -320px;border-radius:50%;background:radial-gradient(circle,color-mix(in srgb,var(--accent) 24%,transparent),transparent 62%);filter:blur(30px);animation:aura 4s ease-in-out infinite}
+.ld-scan{position:absolute;left:0;right:0;top:-160px;height:160px;background:linear-gradient(180deg,transparent,rgba(255,255,255,.05),transparent);animation:scan 3.2s linear infinite}
+.ld-stage{position:relative;z-index:1;display:flex;flex-direction:column;align-items:center;transition:transform .95s cubic-bezier(.72,0,.18,1),opacity .6s ease .15s,filter .8s ease}
+#loader.hidden .ld-stage{transform:scale(1.4);opacity:0;filter:blur(10px)}
+.ld-emblem{position:relative;width:240px;height:240px;display:grid;place-items:center}
+.ld-rings{position:absolute;inset:0;width:100%;height:100%;overflow:visible;animation:ringsIn 1.2s var(--ease) both}
+.ld-rings circle{fill:none;transform-box:fill-box;transform-origin:center}
+.ld-rings .r0{stroke:rgba(255,255,255,.08);stroke-width:1}
+.ld-rings .r1{stroke:rgba(255,255,255,.3);stroke-width:1.3;stroke-dasharray:1.5 9;stroke-linecap:round;animation:spin 30s linear infinite}
+.ld-rings .r2{stroke:var(--accent);stroke-width:2;stroke-linecap:round;stroke-dasharray:120 460;animation:spin 2.4s linear infinite;filter:drop-shadow(0 0 5px var(--accent))}
+.ld-rings .r3{stroke:var(--accent2);stroke-width:1.5;stroke-linecap:round;stroke-dasharray:60 430;opacity:.85;animation:spin 3.6s linear infinite reverse}
+.ld-rings .orb{transform-box:view-box;transform-origin:120px 120px}
+.ld-rings .orb circle{fill:#fff;stroke:none;filter:drop-shadow(0 0 5px #fff)}
+.ld-rings .o1{animation:spin 5.5s linear infinite}
+.ld-rings .o2{animation:spin 8s linear infinite reverse}
+.ld-flash{position:absolute;inset:18px;border-radius:50%;border:2px solid var(--accent);opacity:0;pointer-events:none}
+#loader.done .ld-flash{animation:flash .75s ease-out}
+.loader-logo{position:relative;display:flex;align-items:center;justify-content:center;animation:logoIn 1.1s ease both,logoPulse 3.2s ease-in-out 1.2s infinite}
+.loader-logo img{width:150px;height:150px;display:block;transform-origin:50% 50%;animation:spinAccel 2.4s cubic-bezier(.55,0,.9,.35) forwards,logoFire 1.1s ease-in-out infinite alternate;filter:drop-shadow(0 0 14px rgba(255,130,40,.55))}
+.fire-field{position:absolute;left:50%;top:50%;width:140px;height:140px;transform:translate(-50%,-50%);pointer-events:none}
+.spark{position:absolute;left:50%;top:50%;width:3px;height:3px;border-radius:50%;background:#fff;box-shadow:0 0 6px 2px #ff9a3c,0 0 16px 5px rgba(255,60,0,.55);animation:sparkFly var(--dur) ease-out var(--delay) infinite}
+.spark.core{width:6px;height:6px;box-shadow:0 0 10px 3px #ffb347,0 0 26px 9px rgba(255,60,0,.7);animation:corePulse .45s ease-in-out infinite alternate}
+@keyframes spinAccel{0%{transform:rotate(0)}25%{transform:rotate(48deg)}55%{transform:rotate(210deg)}100%{transform:rotate(1440deg)}}
+@keyframes logoFire{from{filter:drop-shadow(0 0 10px rgba(255,130,40,.4))}to{filter:drop-shadow(0 0 26px rgba(255,90,20,.85))}}
+@keyframes sparkFly{0%{opacity:0;transform:rotate(var(--ang)) translateX(18px) scale(.4)}12%{opacity:1}100%{opacity:0;transform:rotate(var(--ang)) translateX(var(--dist)) scale(.1)}}
+.ld-title{display:flex;margin-top:14px;padding-left:.38em;font:600 26px/1 "Bahnschrift","Segoe UI",system-ui,sans-serif;letter-spacing:.38em;color:#fff}
+.ld-title span{display:inline-block;animation:letterIn .8s var(--ease) both,letterGlow 2.6s ease-in-out infinite}
+.loader-sub{margin-top:12px;padding-left:.42em;font-size:11px;letter-spacing:.42em;color:#cfcfd4;animation:fadeUp .8s var(--ease) 1.1s both}
+.loader-track{width:300px;height:2px;margin-top:36px;border-radius:2px;background:rgba(255,255,255,.1);position:relative;animation:fadeUp .8s var(--ease) .9s both}
+.loader-fill{height:100%;width:0;border-radius:2px;background:linear-gradient(90deg,var(--accent2),var(--accent));position:relative;box-shadow:0 0 14px var(--accent)}
+.loader-fill::after{content:"";position:absolute;right:-3px;top:50%;width:7px;height:7px;margin-top:-3.5px;border-radius:50%;background:#fff;box-shadow:0 0 12px 2px var(--accent)}
+.ld-meta{width:300px;display:flex;justify-content:space-between;margin-top:14px;font:11px "Consolas",monospace;color:#7b7b80;animation:fadeUp .8s var(--ease) 1s both}
+.loader-status.swap{animation:statusIn .4s var(--ease)}
+.particle{position:absolute;width:2px;height:2px;border-radius:50%;background:#fff;opacity:.3;animation:drift 4s ease-in-out infinite}
+.particle.acc{background:var(--accent);width:3px;height:3px}
+@keyframes spin{to{transform:rotate(360deg)}}
+@keyframes logoIn{from{opacity:0;filter:blur(8px);transform:scale(.85)}to{opacity:1;filter:blur(0);transform:none}}
+@keyframes logoPulse{0%,100%{transform:scale(1)}50%{transform:scale(1.045)}}
+@keyframes flash{0%{opacity:.9;transform:scale(.7)}100%{opacity:0;transform:scale(2.6)}}
+@keyframes aura{0%,100%{opacity:.55;transform:scale(.94)}50%{opacity:1;transform:scale(1.06)}}
+@keyframes scan{to{transform:translateY(calc(100vh + 320px))}}
+@keyframes gridDrift{to{transform:translate(48px,48px)}}
+/* Quill Manager styles carried over from the current Executor. */
 /* Quill Manager — account management cards and summary. */
 .qm-wrap{max-width:1000px;margin:0 auto}
 .qm-heading,.qm-list-head,.qm-card-heading{display:flex;align-items:center;justify-content:space-between;gap:18px}
@@ -472,7 +496,6 @@ html::view-transition,::view-transition,
   .qm-account-actions button{flex:1}
   .qm-launch-row{align-items:stretch;flex-direction:column}
 }
-
 </style>
 </head>
 <body>
@@ -499,15 +522,7 @@ html::view-transition,::view-transition,
   </div>
 </div>
 
-<div class="titlebar" onmousedown="bridge.drag()"><span class="logo"><img src="data:image/png;base64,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" alt="Meitnerium"></span><span class="brand" style="display:none">Meitnerium</span><span class="tagchip">Roblox LuaU</span><div class="spacer"></div><span class="logo corner"><img src="data:image/png;base64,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" alt="Meitnerium"></span><div class="win-top"><button onmousedown="event.stopPropagation()" onclick="bridge.minimize()"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/></svg></button><button onmousedown="event.stopPropagation()" onclick="bridge.close()"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div></div>
-<div class="nav"><span class="ind pill"></span>
-  <button data-view="home" class="active"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11l9-7 9 7"/><path d="M5 10v10h14V10"/><path d="M10 20v-6h4v6"/></svg>Home</button>
-  <button data-view="editor"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 8l-5 4 5 4"/><path d="M16 8l5 4-5 4"/><path d="M14 5l-4 14"/></svg>Editor</button>
-  <button data-view="clients"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg>Roblox Clients</button>
-  <button data-view="accounts"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c1-4 4-6 8-6s7 2 8 6"/></svg>Accounts</button>
-  <button data-view="settings"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M19.1 4.9L17 7M7 17l-2.1 2.1"/></svg>Settings</button>
-</div>
-
+<div class="titlebar" onmousedown="bridge.drag()"><span class="logo"><img src="data:image/png;base64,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" alt="Meitnerium"></span><span class="brand" style="display:none">Meitnerium</span><span class="tagchip">Roblox LuaU</span><div class="spacer"></div><div class="nav" onmousedown="event.stopPropagation()"><span class="ind pill"></span>  <button data-view="home" class="active"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11l9-7 9 7"/><path d="M5 10v10h14V10"/><path d="M10 20v-6h4v6"/></svg>Home</button>  <button data-view="editor"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 8l-5 4 5 4"/><path d="M16 8l5 4-5 4"/><path d="M14 5l-4 14"/></svg>Editor</button>  <button data-view="clients"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg>Roblox Clients</button>  <button data-view="accounts"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c1-4 4-6 8-6s7 2 8 6"/></svg>Accounts</button>  <button data-view="settings"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M19.1 4.9L17 7M7 17l-2.1 2.1"/></svg>Settings</button></div><div class="spacer"></div><span class="logo corner"><img src="data:image/png;base64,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" alt="Meitnerium"></span><div class="win-top"><button onmousedown="event.stopPropagation()" onclick="bridge.minimize()"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/></svg></button><button onmousedown="event.stopPropagation()" onclick="bridge.close()"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div></div>
 <div class="main">
 
   <section class="view active" id="view-home">
@@ -546,7 +561,8 @@ html::view-transition,::view-transition,
         <button onclick="save()">Save</button>
         <button onclick="copyCode()">Copy</button>
         <button onclick="show('clients')">Clients ▾</button>
-        <button class="primary" style="margin-left:auto" onclick="inject()">Inject</button>
+        <span class="chip" id="attachChip">Not attached</span>
+        <span class="chip" id="saveChip">Auto-save on</span>
       </div>
       <div class="tabs" id="tabs"><span class="ind"></span><button onclick="newScript()">+</button></div>
       <div class="edrow">
@@ -1052,7 +1068,6 @@ window.bridge = {
   attach(pid){post({type:'attach',pid:pid})},
   execute(code){post({type:'execute',code:code})},
   launch(){post({type:'launch'})},
-  inject(){post({type:'inject'})},
   clients(){return lastClients},
   files(){return '[]'},
   openFile(path){post({type:'openFile',path:path})},
