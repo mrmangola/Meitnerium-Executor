@@ -14,7 +14,7 @@ use winit::window::{Icon, Window, WindowBuilder};
 use winit::event::{Event, WindowEvent};
 use winit::platform::windows::WindowBuilderExtWindows;
 use wry::raw_window_handle::{HasWindowHandle, RawWindowHandle};
-use wry::WebViewBuilder;
+use wry::{PageLoadEvent, WebViewBuilder};
 
 #[link(name = "user32")]
 extern "system" {
@@ -25,9 +25,31 @@ extern "system" {
     fn LoadImageW(hinst: isize, name: *const u16, kind: u32, cx: i32, cy: i32, flags: u32) -> isize;
 }
 
+#[link(name = "gdi32")]
+extern "system" {
+    fn CreateRoundRectRgn(x1: i32, y1: i32, x2: i32, y2: i32, w: i32, h: i32) -> isize;
+    fn DeleteObject(h: isize) -> i32;
+}
+
+#[link(name = "user32")]
+extern "system" {
+    fn SetWindowRgn(h: isize, rgn: isize, redraw: i32) -> i32;
+}
+
 #[link(name = "shell32")]
 extern "system" {
     fn Shell_NotifyIconW(msg: u32, data: *mut NotifyIconDataW) -> i32;
+}
+
+// Round the actual window corners (not the controls).
+fn round_window(hwnd: isize, width: u32, height: u32) {
+    if hwnd == 0 { return; }
+    unsafe {
+        let rgn = CreateRoundRectRgn(0, 0, width as i32 + 1, height as i32 + 1, 56, 56);
+        if rgn != 0 {
+            SetWindowRgn(hwnd, rgn, 1);
+        }
+    }
 }
 
 #[repr(C)]
@@ -74,6 +96,7 @@ fn tray(hwnd: isize, add: bool) {
 #[derive(Debug)]
 enum UserEvent {
     Host(String),
+    ShowWindow,
     Close,
 }
 
@@ -86,6 +109,7 @@ fn main() {
         .with_window_icon(Icon::from_rgba(include_bytes!("../assets/app.rgba").to_vec(), 64, 64).ok())
         .with_taskbar_icon(Icon::from_rgba(include_bytes!("../assets/app.rgba").to_vec(), 64, 64).ok())
         .with_decorations(false)
+        .with_visible(false)
         .with_inner_size(LogicalSize::new(1100i32, 620i32))
         .build(&event_loop)
         .unwrap();
@@ -147,8 +171,11 @@ fn main() {
         RawWindowHandle::Win32(h) => h.hwnd.get() as isize,
         _ => 0,
     };
+    let size = window.inner_size();
+    round_window(hwnd, size.width, size.height);
     tray(hwnd, true);
     let close_proxy = proxy.clone();
+    let show_proxy = proxy.clone();
 
     let html = include_str!("../ui/index.html").to_string();
     let html_for_protocol = html.clone();
@@ -166,8 +193,14 @@ fn main() {
         .with_initialization_script(
             "setTimeout(function(){var l=document.getElementById('loader');if(l)l.classList.add('hidden');},2600);"
         )
+        .with_background_color((5, 5, 6, 255))
         .with_devtools(false)
         .with_hotkeys_zoom(false)
+        .with_on_page_load_handler(move |event, _url| {
+            if matches!(event, PageLoadEvent::Finished) {
+                let _ = show_proxy.send_event(UserEvent::ShowWindow);
+            }
+        })
         .with_ipc_handler(move |request| {
             let msg = request.body();
             let parsed: serde_json::Value = match serde_json::from_str(msg) { Ok(v) => v, Err(_) => return };
@@ -214,6 +247,10 @@ fn main() {
             Event::UserEvent(UserEvent::Host(json)) => {
                 let js = format!("window.onHostMessage({})", serde_json::to_string(&json).unwrap());
                 let _ = webview.evaluate_script(&js);
+            }
+            Event::UserEvent(UserEvent::ShowWindow) => window.set_visible(true),
+            Event::WindowEvent { event: WindowEvent::Resized(size), .. } => {
+                round_window(hwnd, size.width, size.height);
             }
             Event::UserEvent(UserEvent::Close) => {
                 tray(hwnd, false);
