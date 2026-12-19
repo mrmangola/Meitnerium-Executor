@@ -449,6 +449,10 @@ html::view-transition,::view-transition,
   <section class="view" id="view-accounts">
     <div class="settings">
       <h1>Accounts</h1>
+      <div style="display:flex;gap:8px;margin-bottom:20px;flex-wrap:wrap">
+        <button class="primary" onclick="bridge.openManager()">Open Quill manager</button>
+        <button onclick="bridge.importQuill()">Import Quill accounts</button>
+      </div>
       <h3>Add account</h3>
       <div style="display:flex;gap:8px;margin-bottom:20px">
         <input id="accName" placeholder="Username">
@@ -863,6 +867,8 @@ window.bridge = {
   close(){post({type:'close'})},
   attach(pid){post({type:'attach',pid:pid})},
   inject(){post({type:'inject'})},
+  openManager(){post({type:'openManager'})},
+  importQuill(){post({type:'importQuill'})},
   execute(code){post({type:'execute',code:code})},
   launch(){post({type:'launch'})},
   clients(){return lastClients},
@@ -884,6 +890,10 @@ window.onHostMessage = function(raw){
   else if(e.type==='log'){ appendLog((e.text||'').replace('Quorum','').replace('Rosemary','')); }
   else if(e.type==='result' && e.ok===false){ setStatus('Error: '+(e.error||'failed')); toast('Error: '+(e.error||'failed')); }
   if(e.type==='result' && e.ok===true && e.op==='attach'){ attached=true; updateChips(); toast('Attached'); }
+  if(e.type==='result' && e.op==='importQuill'){
+    if(e.ok){ toast('Imported '+(e.count||0)+' Quill account'+(e.count===1?'':'s')); setStatus('Quill accounts imported'); }
+    else { setStatus('Import failed: '+(e.error||'unknown')); }
+  }
 };
 function renderClients(raw){
   try{
