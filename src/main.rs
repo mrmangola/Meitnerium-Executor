@@ -97,7 +97,11 @@ fn main() {
     let child_slot: Arc<Mutex<Option<Child>>> = Arc::new(Mutex::new(None));
     let child_for_exit = child_slot.clone();
     thread::spawn(move || {
-        let shim = Command::new("engine-shim.exe")
+        let shim_path = std::env::current_exe()
+            .ok()
+            .and_then(|p| p.parent().map(|d| d.join("engine-shim.exe")))
+            .unwrap_or_else(|| std::path::PathBuf::from("engine-shim.exe"));
+        let shim = Command::new(shim_path)
             .creation_flags(0x0800_0000) // CREATE_NO_WINDOW - no console
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
