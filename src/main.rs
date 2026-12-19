@@ -25,15 +25,9 @@ extern "system" {
     fn LoadImageW(hinst: isize, name: *const u16, kind: u32, cx: i32, cy: i32, flags: u32) -> isize;
 }
 
-#[link(name = "gdi32")]
+#[link(name = "dwmapi")]
 extern "system" {
-    fn CreateRoundRectRgn(x1: i32, y1: i32, x2: i32, y2: i32, w: i32, h: i32) -> isize;
-    fn DeleteObject(h: isize) -> i32;
-}
-
-#[link(name = "user32")]
-extern "system" {
-    fn SetWindowRgn(h: isize, rgn: isize, redraw: i32) -> i32;
+    fn DwmSetWindowAttribute(hwnd: isize, attr: u32, value: *const i32, size: u32) -> i32;
 }
 
 #[link(name = "shell32")]
@@ -41,15 +35,12 @@ extern "system" {
     fn Shell_NotifyIconW(msg: u32, data: *mut NotifyIconDataW) -> i32;
 }
 
-// Round the actual window corners (not the controls).
-fn round_window(hwnd: isize, width: u32, height: u32) {
+// DWM draws smooth, anti-aliased rounded corners on Windows 11.
+fn round_window(hwnd: isize) {
     if hwnd == 0 { return; }
-    unsafe {
-        let rgn = CreateRoundRectRgn(0, 0, width as i32 + 1, height as i32 + 1, 56, 56);
-        if rgn != 0 {
-            SetWindowRgn(hwnd, rgn, 1);
-        }
-    }
+    const DWMWA_WINDOW_CORNER_PREFERENCE: u32 = 33;
+    const DWMWCP_ROUND: i32 = 2;
+    unsafe { DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, &DWMWCP_ROUND, 4); }
 }
 
 #[repr(C)]
@@ -172,7 +163,7 @@ fn main() {
         _ => 0,
     };
     let size = window.inner_size();
-    round_window(hwnd, size.width, size.height);
+    round_window(hwnd);
     tray(hwnd, true);
     let close_proxy = proxy.clone();
     let show_proxy = proxy.clone();
@@ -194,6 +185,14 @@ fn main() {
             "setTimeout(function(){var l=document.getElementById('loader');if(l)l.classList.add('hidden');},2600);"
         )
         .with_background_color((5, 5, 6, 255))
+        .with_navigation_handler(|url| {
+            // The UI is served only from our custom origin. Block every other
+            // navigation so clicks or theme changes can't show a broken page.
+            url.starts_with("meitnerium://") ||
+                url.starts_with("http://meitnerium.local") ||
+                url.starts_with("https://meitnerium.local") ||
+                url == "about:blank"
+        })
         .with_devtools(false)
         .with_hotkeys_zoom(false)
         .with_on_page_load_handler(move |event, _url| {
@@ -250,7 +249,7 @@ fn main() {
             }
             Event::UserEvent(UserEvent::ShowWindow) => window.set_visible(true),
             Event::WindowEvent { event: WindowEvent::Resized(size), .. } => {
-                round_window(hwnd, size.width, size.height);
+                round_window(hwnd);
             }
             Event::UserEvent(UserEvent::Close) => {
                 tray(hwnd, false);
