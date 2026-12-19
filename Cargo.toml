@@ -1,0 +1,9 @@
+[package]
+name = "meitnerium"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+wry = "0.58.2"
+winit = "0.29"
+serde_json = "1"
