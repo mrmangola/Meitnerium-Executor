@@ -249,6 +249,7 @@ namespace EngineShim
                         {
                             int pid = GetInt(root,"pid",0);
                             bool ok;
+                            // noCmd = true suppresses the in-client injection popups.
                             if (pid > 0) ok = await quorum.AttachAPI(pid, true);
                             else { await quorum.AttachAPI(true); ok = true; }
                             Reply(new { type = "result", op, ok });
@@ -260,8 +261,20 @@ namespace EngineShim
                             break;
                         case "clients":
                         {
-                            var clients = quorum.GetClientsList()
-                                .Select(c => new { pid = c.id, name = c.name, version = c.version, state = c.state })
+                            // List every running Roblox process (including ones the
+                            // executor hasn't attached to yet), with a live state.
+                            var attached = new HashSet<int>();
+                            try { foreach (var c in quorum.GetClientsList()) attached.Add(c.id); }
+                            catch { }
+                            var clients = Process.GetProcessesByName("RobloxPlayerBeta")
+                                .Select(p => new {
+                                    pid = p.Id,
+                                    name = string.IsNullOrWhiteSpace(p.MainWindowTitle)
+                                        ? "Roblox (" + p.Id + ")" : p.MainWindowTitle,
+                                    version = "",
+                                    state = attached.Contains(p.Id) ? "Injected" : "Running"
+                                })
+                                .OrderBy(c => c.pid)
                                 .ToArray();
                             Reply(new { type = "clients", clients });
                             break;
@@ -285,16 +298,21 @@ namespace EngineShim
                             break;
                         case "addAccount":
                         {
-                            string name = GetStr(root,"username","");
+                            string name = GetStr(root,"username","").Trim();
+                            string cookie = GetStr(root,"cookie","").Trim();
                             if (!string.IsNullOrWhiteSpace(name))
                             {
                                 var list = LoadAccounts();
-                                if (list.All(a => a.username != name))
-                                {
-                                    list.Add(new Account { username = name, cookie = GetStr(root,"cookie","") });
-                                    SaveAccounts(list);
-                                }
+                                var acc = list.FirstOrDefault(a => a.username == name);
+                                if (acc == null)
+                                    list.Add(new Account { username = name, cookie = cookie });
+                                else
+                                    acc.cookie = cookie;   // update an existing account's cookie
+                                SaveAccounts(list);
+                                Reply(new { type = "result", op = "addAccount", ok = true, username = name });
                             }
+                            else
+                                Reply(new { type = "result", op = "addAccount", ok = false, error = "Username required" });
                             SendAccounts();
                             break;
                         }
