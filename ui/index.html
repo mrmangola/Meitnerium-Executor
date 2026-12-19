@@ -12,8 +12,8 @@
   --kw:#c586f0; --str:#ce9178; --num:#d19a66; --com:#6a9955; --built:#4ec9b0; --fn:#dcdcaa; --mem:#9cdcfe;
 }
 *{box-sizing:border-box}
-html,body{height:100%;margin:0}
-body{background:var(--bg);color:var(--text);font:14px/1.45 "Bahnschrift","Segoe UI",system-ui,sans-serif;overflow:hidden;display:flex;flex-direction:column;letter-spacing:.1px}
+html,body{height:100%;margin:0;border-radius:28px;overflow:hidden}
+body{background:var(--bg);border-radius:28px;overflow:hidden;color:var(--text);font:14px/1.45 "Bahnschrift","Segoe UI",system-ui,sans-serif;overflow:hidden;display:flex;flex-direction:column;letter-spacing:.1px}
 ::selection{background:rgba(255,255,255,.24);color:#000}
 ::-webkit-scrollbar{width:9px;height:9px}
 ::-webkit-scrollbar-track{background:transparent}
@@ -189,12 +189,12 @@ body[data-theme="graphite"]{--bg:#0a0b0e;--panel:#101217;--surface:#171a21;--rai
 body[data-theme="silver"]{--bg:#16171a;--panel:#1e1f23;--surface:#27292e;--raised:#303238;--line:rgba(255,255,255,.2);--line-soft:rgba(255,255,255,.1);--muted:#b0b1b8;--glass:rgba(30,31,35,.72);--ring:rgba(255,255,255,.18)}
 
 /* ambient backdrop */
-body::before{content:"";position:fixed;inset:0;z-index:-2;pointer-events:none;
+body::before{content:"";position:fixed;inset:0;z-index:-2;pointer-events:none;border-radius:28px;
   background:
     radial-gradient(900px 520px at 78% -8%,color-mix(in srgb,var(--accent) 13%,transparent),transparent 62%),
     radial-gradient(700px 480px at -6% 108%,color-mix(in srgb,var(--accent2) 9%,transparent),transparent 60%),
     var(--bg)}
-body::after{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;opacity:.5;
+body::after{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;opacity:.5;border-radius:28px;
   background-image:linear-gradient(var(--line-soft) 1px,transparent 1px),linear-gradient(90deg,var(--line-soft) 1px,transparent 1px);
   background-size:44px 44px;
   -webkit-mask-image:radial-gradient(ellipse 70% 60% at 50% 30%,#000 10%,transparent 75%);mask-image:radial-gradient(ellipse 70% 60% at 50% 30%,#000 10%,transparent 75%)}
@@ -400,6 +400,10 @@ body.no-blur *{-webkit-backdrop-filter:none!important;backdrop-filter:none!impor
 ::view-transition-old(root){z-index:1}
 ::view-transition-new(root){z-index:2}
 .theme-ripple{position:fixed;inset:0;z-index:9000;pointer-events:none}
+
+/* Keep view transitions transparent: WebView2 snapshots otherwise flash white. */
+html::view-transition,::view-transition,
+::view-transition-old(root),::view-transition-new(root){background:transparent !important;}
 </style>
 </head>
 <body>
