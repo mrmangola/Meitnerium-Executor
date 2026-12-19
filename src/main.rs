@@ -1,0 +1,227 @@
+#![windows_subsystem = "windows"]
+
+use std::borrow::Cow;
+use std::io::{BufRead, BufReader, Write};
+use std::process::{Child, Command, Stdio};
+use std::os::windows::process::CommandExt;
+use std::sync::mpsc::{channel, Sender};
+use std::sync::{Arc, Mutex};
+use std::thread;
+
+use winit::dpi::LogicalSize;
+use winit::event_loop::EventLoop;
+use winit::window::{Icon, Window, WindowBuilder};
+use winit::event::{Event, WindowEvent};
+use winit::platform::windows::WindowBuilderExtWindows;
+use wry::raw_window_handle::{HasWindowHandle, RawWindowHandle};
+use wry::WebViewBuilder;
+
+#[link(name = "user32")]
+extern "system" {
+    fn ReleaseCapture() -> i32;
+    fn ShowWindow(h: isize, cmd: i32) -> i32;
+    fn SendMessageW(h: isize, msg: u32, w: usize, l: isize) -> isize;
+    fn PostMessageW(h: isize, msg: u32, w: usize, l: isize) -> i32;
+    fn LoadImageW(hinst: isize, name: *const u16, kind: u32, cx: i32, cy: i32, flags: u32) -> isize;
+}
+
+#[link(name = "shell32")]
+extern "system" {
+    fn Shell_NotifyIconW(msg: u32, data: *mut NotifyIconDataW) -> i32;
+}
+
+#[repr(C)]
+struct NotifyIconDataW {
+    cb_size: u32,
+    hwnd: isize,
+    uid: u32,
+    flags: u32,
+    callback_msg: u32,
+    icon: isize,
+    tip: [u16; 128],
+    state: u32,
+    state_mask: u32,
+    info: [u16; 256],
+    timeout_or_version: u32,
+    info_title: [u16; 64],
+    info_flags: u32,
+    guid_item: [u8; 16],
+    balloon_icon: isize,
+}
+
+fn tray(hwnd: isize, add: bool) {
+    let mut data = NotifyIconDataW {
+        cb_size: std::mem::size_of::<NotifyIconDataW>() as u32,
+        hwnd, uid: 1,
+        flags: 0x0001 | 0x0002 | 0x0004, // NIF_MESSAGE | NIF_ICON | NIF_TIP
+        callback_msg: 0x0800,
+        icon: 0,
+        tip: [0; 128], state: 0, state_mask: 0, info: [0; 256],
+        timeout_or_version: 0, info_title: [0; 64], info_flags: 0,
+        guid_item: [0; 16], balloon_icon: 0,
+    };
+    let tip: Vec<u16> = "Meitnerium Executor".encode_utf16().collect();
+    for (i, ch) in tip.iter().enumerate() { data.tip[i] = *ch; }
+    if add {
+        let path = std::env::current_exe().unwrap_or_default();
+        let icon_path = path.parent().unwrap_or(std::path::Path::new("")).join("tray.ico");
+        let wide: Vec<u16> = icon_path.to_string_lossy().encode_utf16().chain(std::iter::once(0)).collect();
+        data.icon = unsafe { LoadImageW(0, wide.as_ptr(), 1, 16, 16, 0x0000_0010) };
+    }
+    unsafe { Shell_NotifyIconW(if add { 0 } else { 2 }, &mut data); } // NIM_ADD / NIM_DELETE
+}
+
+#[derive(Debug)]
+enum UserEvent {
+    Host(String),
+    Close,
+}
+
+fn main() {
+    let event_loop = EventLoop::<UserEvent>::with_user_event().unwrap();
+    let proxy = event_loop.create_proxy();
+
+    let window = WindowBuilder::new()
+        .with_title("Meitnerium Executor")
+        .with_window_icon(Icon::from_rgba(include_bytes!("../assets/app.rgba").to_vec(), 64, 64).ok())
+        .with_taskbar_icon(Icon::from_rgba(include_bytes!("../assets/app.rgba").to_vec(), 64, 64).ok())
+        .with_decorations(false)
+        .with_inner_size(LogicalSize::new(1100i32, 620i32))
+        .build(&event_loop)
+        .unwrap();
+
+    let (tx, rx): (Sender<String>, _) = channel();
+
+    // Engine thread: JSON-lines to the C# shim, responses back to the UI.
+    let engine_proxy = proxy.clone();
+    let child_slot: Arc<Mutex<Option<Child>>> = Arc::new(Mutex::new(None));
+    let child_for_exit = child_slot.clone();
+    thread::spawn(move || {
+        let shim = Command::new("engine-shim.exe")
+            .creation_flags(0x0800_0000) // CREATE_NO_WINDOW - no console
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn();
+        let mut child: Child = match shim {
+            Ok(c) => c,
+            Err(e) => {
+                let _ = engine_proxy.send_event(UserEvent::Host(
+                    format!("{{\"type\":\"log\",\"text\":\"engine failed: {}\"}}", e)
+                ));
+                return;
+            }
+        };
+        let mut stdin = child.stdin.take().unwrap();
+        let stdout = child.stdout.take().unwrap();
+        *child_slot.lock().unwrap() = Some(child);
+
+        // Commands from JS -> shim stdin
+        let writer_proxy = engine_proxy.clone();
+        thread::spawn(move || {
+            for msg in rx {
+                if writeln!(stdin, "{}", msg).is_err() || stdin.flush().is_err() {
+                    let _ = writer_proxy.send_event(UserEvent::Host(
+                        "{\"type\":\"log\",\"text\":\"engine write failed\"}".into()));
+                    break;
+                }
+            }
+        });
+
+        // Responses from shim stdout -> JS
+        let reader = BufReader::new(stdout);
+        for line in reader.lines() {
+            match line {
+                Ok(s) => { let _ = engine_proxy.send_event(UserEvent::Host(s)); }
+                Err(_) => break,
+            }
+        }
+        if let Some(c) = child_slot.lock().unwrap().as_mut() { let _ = c.wait(); }
+    });
+
+    let hwnd = match window.window_handle().unwrap().as_ref() {
+        RawWindowHandle::Win32(h) => h.hwnd.get() as isize,
+        _ => 0,
+    };
+    tray(hwnd, true);
+    let close_proxy = proxy.clone();
+
+    let html = include_str!("../ui/index.html").to_string();
+    let html_for_protocol = html.clone();
+    let webview = WebViewBuilder::new()
+        .with_custom_protocol("meitnerium".into(), move |_id, _request| {
+            wry::http::Response::builder()
+                .header("Content-Type", "text/html; charset=utf-8")
+                .body(Cow::Owned(html_for_protocol.as_bytes().to_vec()))
+                .unwrap()
+        })
+        .with_url("meitnerium://local/index.html")
+        .with_initialization_script(
+            "window.onerror=function(m,s,l,c){try{window.ipc.postMessage(JSON.stringify({type:'jserror',msg:String(m),line:l,col:c}))}catch(e){}};"
+        )
+        .with_initialization_script(
+            "setTimeout(function(){var l=document.getElementById('loader');if(l)l.classList.add('hidden');},2600);"
+        )
+        .with_devtools(false)
+        .with_hotkeys_zoom(false)
+        .with_ipc_handler(move |request| {
+            let msg = request.body();
+            let parsed: serde_json::Value = match serde_json::from_str(msg) { Ok(v) => v, Err(_) => return };
+            let kind = parsed.get("type").and_then(|v| v.as_str()).unwrap_or("");
+            match kind {
+                "drag" => unsafe {
+                    ReleaseCapture();
+                    SendMessageW(hwnd, 0x00A1, 2, 0); // WM_NCLBUTTONDOWN / HTCAPTION
+                },
+                "minimize" => unsafe { ShowWindow(hwnd, 6); }, // SW_MINIMIZE
+                "close" => unsafe { PostMessageW(hwnd, 0x0010, 0, 0); }, // WM_CLOSE
+                "boot" => {
+                    let line = std::fs::read_to_string("meitnerium-rust.log").unwrap_or_default();
+                    let _ = std::fs::write("meitnerium-rust.log", line + "BOOT OK\n");
+                }
+                "jserror" => {
+                    let line = std::fs::read_to_string("meitnerium-rust.log").unwrap_or_default();
+                    let text = format!("{}JS ERROR: {} @{}:{}\n", line,
+                        parsed.get("msg").and_then(|v| v.as_str()).unwrap_or(""),
+                        parsed.get("line").and_then(|v| v.as_u64()).unwrap_or(0),
+                        parsed.get("col").and_then(|v| v.as_u64()).unwrap_or(0));
+                    let _ = std::fs::write("meitnerium-rust.log", text);
+                }
+                _ => {
+                    // The engine shim reads "op"; the UI bridge uses "type".
+                    let normalized = match serde_json::from_str::<serde_json::Value>(msg) {
+                        Ok(mut v) => {
+                            if let Some(t) = v.get("type").and_then(|x| x.as_str()).map(|s| s.to_string()) {
+                                v["op"] = serde_json::Value::String(t);
+                            }
+                            serde_json::to_string(&v).unwrap_or_else(|_| msg.to_string())
+                        }
+                        Err(_) => msg.to_string(),
+                    };
+                    let _ = tx.send(normalized);
+                }
+            }
+        })
+        .build(&window)
+        .unwrap();
+
+    event_loop.run(move |event, target| {
+        match event {
+            Event::UserEvent(UserEvent::Host(json)) => {
+                let js = format!("window.onHostMessage({})", serde_json::to_string(&json).unwrap());
+                let _ = webview.evaluate_script(&js);
+            }
+            Event::UserEvent(UserEvent::Close) => {
+                tray(hwnd, false);
+                if let Some(c) = child_for_exit.lock().unwrap().as_mut() { let _ = c.kill(); }
+                target.exit();
+            }
+            Event::WindowEvent { event: WindowEvent::CloseRequested, .. } => {
+                tray(hwnd, false);
+                if let Some(c) = child_for_exit.lock().unwrap().as_mut() { let _ = c.kill(); }
+                target.exit();
+            }
+            _ => {}
+        }
+    }).unwrap();
+}
