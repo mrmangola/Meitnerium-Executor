@@ -215,30 +215,125 @@ namespace EngineShim
             }
         }
 
+        private static async Task<string?> LaunchAccount(Account account, long? placeId, string jobId)
+        {
+            try
+            {
+                HttpRequestMessage Build(string? csrf)
+                {
+                    var request = new HttpRequestMessage(HttpMethod.Post, "https://auth.roblox.com/v1/authentication-ticket");
+                    request.Headers.TryAddWithoutValidation("Cookie", ".ROBLOSECURITY=" + account.cookie);
+                    request.Headers.TryAddWithoutValidation("Referer", "https://www.roblox.com/games/");
+                    if (csrf != null) request.Headers.TryAddWithoutValidation("X-CSRF-TOKEN", csrf);
+                    request.Content = new StringContent("", System.Text.Encoding.UTF8, "application/json");
+                    return request;
+                }
+
+                using var firstRequest = Build(null);
+                using var firstResponse = await RobloxHttp.SendAsync(firstRequest);
+                string? csrf = firstResponse.Headers.TryGetValues("x-csrf-token", out var values) ? values.FirstOrDefault() : null;
+                if (string.IsNullOrEmpty(csrf))
+                    return (int)firstResponse.StatusCode == 429
+                        ? "Roblox is rate-limiting launches. Wait and retry."
+                        : "Roblox did not provide an authentication challenge. Refresh the account and retry.";
+
+                using var retryRequest = Build(csrf);
+                using var response = await RobloxHttp.SendAsync(retryRequest);
+                if ((int)response.StatusCode == 429) return "Roblox is rate-limiting launches. Wait and retry.";
+                if (!response.Headers.TryGetValues("rbx-authentication-ticket", out var tickets))
+                {
+                    if (response.StatusCode == System.Net.HttpStatusCode.Unauthorized ||
+                        response.StatusCode == System.Net.HttpStatusCode.Forbidden)
+                        account.expired = true;
+                    return "Roblox could not create a launch ticket. The session may have expired.";
+                }
+
+                string ticket = tickets.First();
+                long now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+                string tracker = Random.Shared.NextInt64(100000000000, 130000000000).ToString();
+                string launchUri;
+                if (placeId == null)
+                {
+                    launchUri = $"roblox-player:1+launchmode:app+gameinfo:{ticket}+launchtime:{now}" +
+                        $"+browsertrackerid:{tracker}+robloxLocale:en_us+gameLocale:en_us+channel:+LaunchExp:InApp";
+                }
+                else
+                {
+                    string launcher = string.IsNullOrWhiteSpace(jobId)
+                        ? $"https://assetgame.roblox.com/game/PlaceLauncher.ashx?request=RequestGame&browserTrackerId={tracker}&placeId={placeId}&isPlayTogetherGame=false"
+                        : $"https://assetgame.roblox.com/game/PlaceLauncher.ashx?request=RequestGameJob&browserTrackerId={tracker}&placeId={placeId}&gameId={jobId}&isPlayTogetherGame=false";
+                    launchUri = $"roblox-player:1+launchmode:play+gameinfo:{ticket}+launchtime:{now}" +
+                        $"+placelauncherurl:{Uri.EscapeDataString(launcher)}+browsertrackerid:{tracker}" +
+                        "+robloxLocale:en_us+gameLocale:en_us+channel:+LaunchExp:InApp";
+                }
+
+                Process.Start(new ProcessStartInfo(launchUri) { UseShellExecute = true });
+                return null;
+            }
+            catch (Exception ex) { return ex.Message; }
+        }
+
         private static async Task LaunchGroup(string placeId, string jobId, string usersJson)
         {
             string[] users;
             try { users = JsonSerializer.Deserialize<string[]>(usersJson) ?? Array.Empty<string>(); }
             catch { users = Array.Empty<string>(); }
-            if (users.Length == 0) { Reply(new { type = "result", op = "launchGroup", ok = false, error = "no accounts selected" }); return; }
-            string exe = FindPlayer();
-            if (exe == null) { Reply(new { type = "result", op = "launchGroup", ok = false, error = "player not found" }); return; }
+            if (users.Length == 0)
+            {
+                Reply(new { type = "result", op = "launchGroup", ok = false, error = "no accounts selected" });
+                return;
+            }
+            long? targetPlace = null;
+            if (!string.IsNullOrWhiteSpace(placeId))
+            {
+                if (!long.TryParse(placeId, out long parsedPlace) || parsedPlace <= 0)
+                {
+                    Reply(new { type = "result", op = "launchGroup", ok = false, error = "enter a valid Roblox Place ID" });
+                    return;
+                }
+                targetPlace = parsedPlace;
+            }
+
+            var accounts = LoadAccounts();
+            int launched = 0;
             foreach (string user in users)
             {
-                try
+                var account = accounts.FirstOrDefault(a =>
+                    string.Equals(a.username, user, StringComparison.OrdinalIgnoreCase));
+                if (account == null)
                 {
-                    var psi = new ProcessStartInfo(exe)
-                    {
-                        UseShellExecute = true,
-                        Arguments = $"--placeId {placeId}" + (string.IsNullOrEmpty(jobId) ? "" : $" --jobId {jobId}")
-                    };
-                    psi.EnvironmentVariables["MEITNERIUM_ACCOUNT"] = user;
-                    Process.Start(psi);
-                    await Task.Delay(500);
+                    Reply(new { type = "log", text = "Account not found: " + user });
+                    continue;
                 }
-                catch (Exception ex) { Reply(new { type = "log", text = "Launch failed for " + user + ": " + ex.Message }); }
+
+                if (account.expired || account.userId <= 0)
+                {
+                    string? refreshError = await RefreshAccount(account);
+                    if (refreshError != null)
+                    {
+                        Reply(new { type = "log", text = user + ": " + refreshError });
+                        continue;
+                    }
+                }
+
+                string? error = await LaunchAccount(account, targetPlace, jobId);
+                if (error != null)
+                {
+                    Reply(new { type = "log", text = user + ": " + error });
+                    continue;
+                }
+
+                launched++;
+                if (launched < users.Length) await Task.Delay(2500);
             }
-            Reply(new { type = "result", op = "launchGroup", ok = true });
+
+            SaveAccounts(accounts);
+            SendAccounts();
+            Reply(new
+            {
+                type = "result", op = "launchGroup", ok = launched > 0,
+                error = launched == 0 ? "No selected accounts could be launched." : null
+            });
         }
 
         private static async Task<int> Main()
