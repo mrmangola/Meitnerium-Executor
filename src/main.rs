@@ -8,6 +8,8 @@ use std::sync::mpsc::{channel, Sender};
 use std::sync::{Arc, Mutex};
 use std::thread;
 
+mod engine;
+
 use winit::dpi::LogicalSize;
 use winit::event_loop::EventLoop;
 use winit::window::{Icon, Window, WindowBuilder};
@@ -67,6 +69,39 @@ struct NotifyIconDataW {
     balloon_icon: isize,
 }
 
+// Enumerate processes by name using the Win32 Toolhelp snapshot.
+pub(crate) fn process_list(name: &str) -> Vec<(u32, String)> {
+    use std::ffi::OsString;
+    use std::os::windows::ffi::OsStringExt;
+    #[repr(C)]
+    struct ProcessEntry { size: u32, cnt: u32, pid: u32, ppid: u32, prio: i32, threads: u32, exe: [u16; 260] }
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn CreateToolhelp32Snapshot(flags: u32, pid: u32) -> isize;
+        fn Process32FirstW(h: isize, e: *mut ProcessEntry) -> i32;
+        fn Process32NextW(h: isize, e: *mut ProcessEntry) -> i32;
+        fn CloseHandle(h: isize) -> i32;
+    }
+    let mut out = Vec::new();
+    unsafe {
+        const TH32CS_SNAPPROCESS: u32 = 0x2;
+        let h = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+        if h == -1 { return out; }
+        let mut e: ProcessEntry = std::mem::zeroed();
+        e.size = std::mem::size_of::<ProcessEntry>() as u32;
+        if Process32FirstW(h, &mut e) != 0 {
+            loop {
+                let len = e.exe.iter().position(|c| *c == 0).unwrap_or(260);
+                let exe = OsString::from_wide(&e.exe[..len]).to_string_lossy().to_string();
+                if exe.eq_ignore_ascii_case(name) { out.push((e.pid, String::new())); }
+                if Process32NextW(h, &mut e) == 0 { break; }
+            }
+        }
+        CloseHandle(h);
+    }
+    out
+}
+
 fn tray(hwnd: isize, add: bool) {
     let mut data = NotifyIconDataW {
         cb_size: std::mem::size_of::<NotifyIconDataW>() as u32,
@@ -102,8 +137,8 @@ fn main() {
 
     let window = WindowBuilder::new()
         .with_title("Meitnerium Executor")
-        .with_window_icon(Icon::from_rgba(include_bytes!("../assets/app.rgba").to_vec(), 64, 64).ok())
-        .with_taskbar_icon(Icon::from_rgba(include_bytes!("../assets/app.rgba").to_vec(), 64, 64).ok())
+        .with_window_icon(Icon::from_rgba(include_bytes!("../assets/app.rgba").to_vec(), 256, 256).ok())
+        .with_taskbar_icon(Icon::from_rgba(include_bytes!("../assets/app.rgba").to_vec(), 256, 256).ok())
         .with_decorations(false)
         .with_transparent(true)
         .with_visible(false)
@@ -112,6 +147,10 @@ fn main() {
         .unwrap();
 
     let (tx, rx): (Sender<String>, _) = channel();
+
+    // Fresh start: bring in saved cookies automatically (now handled by Rust).
+    if engine::load_accounts().is_empty() { engine::import_accounts(&proxy); }
+    else { engine::fill_missing_avatars(); }
 
     // Engine thread: JSON-lines to the C# shim, responses back to the UI.
     let engine_proxy = proxy.clone();
@@ -209,7 +248,6 @@ fn main() {
         })
         .with_ipc_handler(move |request| {
             let msg = request.body();
-            let manager_proxy = proxy.clone();
             let parsed: serde_json::Value = match serde_json::from_str(msg) { Ok(v) => v, Err(_) => return };
             let kind = parsed.get("type").and_then(|v| v.as_str()).unwrap_or("");
             match kind {
@@ -259,58 +297,48 @@ fn main() {
                     }
                 }
                 "openFile" => { /* file listing is local to the UI; nothing to forward */ }
-                // Quill account manager integration.
-                "openManager" => {
-                    let exe_dir = std::env::current_exe()
-                        .ok().and_then(|p| p.parent().map(|d| d.to_path_buf()));
-                    let mut quill = exe_dir.as_ref().map(|d| d.join("Quill.exe"));
-                    if quill.as_ref().map(|p| !p.exists()).unwrap_or(true) {
-                        quill = Some(std::path::PathBuf::from(
-                            r"C:\Users\wolfg\Downloads\Quill.exe"));
-                    }
-                    if let Some(q) = quill {
-                        if q.exists() { let _ = Command::new(q).spawn(); }
-                    }
+                // Everything that doesn't require the proprietary engine is now Rust.
+                "loginSaved" => {
+                    // The UI already sent the account; just refresh the list.
+                    engine::send_accounts(&proxy);
                 }
-                "importQuill" => {
-                    let appdata = std::env::var("APPDATA").unwrap_or_default();
-                    let qfile = std::path::Path::new(&appdata).join("UL").join("CookieAccess.json");
-                    let exe_dir = std::env::current_exe()
-                        .ok().and_then(|p| p.parent().map(|d| d.to_path_buf()));
-                    let mut count = 0usize;
-                    let mut accounts: Vec<serde_json::Value> = Vec::new();
-                    if let (Some(dir), Ok(text)) = (exe_dir, std::fs::read_to_string(&qfile)) {
-                        if let Ok(rows) = serde_json::from_str::<Vec<serde_json::Value>>(&text) {
-                            let acc_path = dir.join("accounts.json");
-                            accounts = std::fs::read_to_string(&acc_path)
-                                .ok().and_then(|s| serde_json::from_str(&s).ok())
-                                .unwrap_or_default();
-                            for r in rows {
-                                let name = r.get("Name").and_then(|v| v.as_str())
-                                    .unwrap_or("").trim().to_string();
-                                let cookie = r.get("Cookie").and_then(|v| v.as_str())
-                                    .unwrap_or("").trim().to_string();
-                                if name.is_empty() || cookie.is_empty() { continue; }
-                                if accounts.iter().any(|a|
-                                    a.get("username").and_then(|v| v.as_str()) == Some(name.as_str())) {
-                                    continue;
-                                }
-                                accounts.push(serde_json::json!({
-                                    "username": name, "cookie": cookie
-                                }));
-                                count += 1;
-                            }
-                            let _ = std::fs::write(&acc_path,
-                                serde_json::to_string(&accounts).unwrap_or_default());
-                        }
+                "accounts" => engine::send_accounts(&proxy),
+                "importAccounts" => { engine::import_accounts(&proxy); }
+                "addAccount" => engine::add_account(
+                    parsed.get("username").and_then(|v| v.as_str()).unwrap_or(""),
+                    parsed.get("cookie").and_then(|v| v.as_str()).unwrap_or(""), &proxy),
+                "delAccount" => engine::del_account(
+                    parsed.get("username").and_then(|v| v.as_str()).unwrap_or(""), &proxy),
+                "servers" => {
+                    let p = parsed.get("placeId").and_then(|v| v.as_str()).unwrap_or("").to_string();
+                    let px = proxy.clone();
+                    thread::spawn(move || engine::fetch_servers(&p, &px));
+                }
+                "launchGroup" => {
+                    let place = parsed.get("placeId").and_then(|v| v.as_str()).unwrap_or("").to_string();
+                    let job = parsed.get("jobId").and_then(|v| v.as_str()).unwrap_or("").to_string();
+                    let users: Vec<String> = parsed.get("users").and_then(|v| v.as_array())
+                        .map(|a| a.iter().filter_map(|x| x.as_str().map(|s| s.to_string())).collect())
+                        .unwrap_or_default();
+                    let px = proxy.clone();
+                    thread::spawn(move || engine::launch_group(&place, &job, &users, &px));
+                }
+                // These need the .NET engine, but the surrounding work is Rust.
+                "clients" => {
+                    // Rust enumerates all Roblox processes directly — no shim round-trip.
+                    let clients = engine::list_clients(&[]);
+                    let _ = proxy.send_event(UserEvent::Host(
+                        serde_json::json!({ "type": "clients", "clients": clients }).to_string()));
+                }
+                "launch" => {
+                    if let Some(p) = engine::find_player() {
+                        let _ = Command::new(p).spawn();
+                        let _ = proxy.send_event(UserEvent::Host(
+                            serde_json::json!({ "type": "result", "op": "launch", "ok": true }).to_string()));
+                    } else {
+                        let _ = proxy.send_event(UserEvent::Host(
+                            serde_json::json!({ "type": "result", "op": "launch", "ok": false, "error": "player not found" }).to_string()));
                     }
-                    let list: Vec<serde_json::Value> = accounts.iter()
-                        .filter_map(|a| a.get("username").cloned())
-                        .map(|u| serde_json::json!({ "username": u })).collect();
-                    let _ = manager_proxy.send_event(UserEvent::Host(
-                        serde_json::json!({ "type": "accounts", "accounts": list }).to_string()));
-                    let _ = manager_proxy.send_event(UserEvent::Host(
-                        serde_json::json!({ "type": "result", "op": "importQuill", "ok": true, "count": count }).to_string()));
                 }
                 _ => {
                     // The engine shim reads "op"; the UI bridge uses "type".
