@@ -12,7 +12,7 @@ mod engine;
 
 use winit::dpi::LogicalSize;
 use winit::event_loop::EventLoop;
-use winit::window::{Icon, Window, WindowBuilder};
+use winit::window::{Icon, WindowBuilder};
 use winit::event::{Event, WindowEvent};
 use winit::platform::windows::WindowBuilderExtWindows;
 use wry::raw_window_handle::{HasWindowHandle, RawWindowHandle};
@@ -25,9 +25,6 @@ extern "system" {
     fn SendMessageW(h: isize, msg: u32, w: usize, l: isize) -> isize;
     fn PostMessageW(h: isize, msg: u32, w: usize, l: isize) -> i32;
     fn LoadImageW(hinst: isize, name: *const u16, kind: u32, cx: i32, cy: i32, flags: u32) -> isize;
-    fn GetWindowLongPtrW(hwnd: isize, index: i32) -> isize;
-    fn SetWindowLongPtrW(hwnd: isize, index: i32, value: isize) -> isize;
-    fn SetWindowPos(hwnd: isize, after: isize, x: i32, y: i32, cx: i32, cy: i32, flags: u32) -> i32;
 }
 
 #[link(name = "dwmapi")]
@@ -73,8 +70,36 @@ struct NotifyIconDataW {
 pub(crate) fn process_list(name: &str) -> Vec<(u32, String)> {
     use std::ffi::OsString;
     use std::os::windows::ffi::OsStringExt;
+    // Map PID -> main window title so the clients list shows real Roblox windows.
+    #[link(name = "user32")]
+    extern "system" {
+        fn EnumWindows(cb: Option<unsafe extern "system" fn(isize, isize) -> i32>, l: isize) -> i32;
+        fn GetWindowTextW(h: isize, buf: *mut u16, n: i32) -> i32;
+        fn GetWindowThreadProcessId(h: isize, pid: *mut u32) -> u32;
+        fn IsWindowVisible(h: isize) -> i32;
+    }
+    use std::collections::HashMap;
+    let mut titles: HashMap<u32, String> = HashMap::new();
+    unsafe extern "system" fn enum_cb(h: isize, l: isize) -> i32 {
+        let map = &mut *(l as *mut HashMap<u32, String>);
+        if IsWindowVisible(h) == 0 { return 1; }
+        let mut buf = [0u16; 512];
+        let n = GetWindowTextW(h, buf.as_mut_ptr(), 512);
+        if n > 0 {
+            let mut pid = 0u32;
+            GetWindowThreadProcessId(h, &mut pid);
+            let title = OsString::from_wide(&buf[..n as usize]).to_string_lossy().to_string();
+            map.entry(pid).or_insert(title);
+        }
+        1
+    }
+    unsafe { EnumWindows(Some(enum_cb), &mut titles as *mut _ as isize); }
     #[repr(C)]
-    struct ProcessEntry { size: u32, cnt: u32, pid: u32, ppid: u32, prio: i32, threads: u32, exe: [u16; 260] }
+    #[allow(non_snake_case)]
+    struct ProcessEntry {
+        size: u32, cnt: u32, pid: u32, heap: usize, module: u32,
+        threads: u32, ppid: u32, prio: i32, flags: u32, exe: [u16; 260],
+    }
     #[link(name = "kernel32")]
     extern "system" {
         fn CreateToolhelp32Snapshot(flags: u32, pid: u32) -> isize;
@@ -93,7 +118,11 @@ pub(crate) fn process_list(name: &str) -> Vec<(u32, String)> {
             loop {
                 let len = e.exe.iter().position(|c| *c == 0).unwrap_or(260);
                 let exe = OsString::from_wide(&e.exe[..len]).to_string_lossy().to_string();
-                if exe.eq_ignore_ascii_case(name) { out.push((e.pid, String::new())); }
+                let want = format!("{}.exe", name);
+                if exe.eq_ignore_ascii_case(name) || exe.eq_ignore_ascii_case(&want) {
+                    let title = titles.get(&e.pid).cloned().unwrap_or_default();
+                    out.push((e.pid, title));
+                }
                 if Process32NextW(h, &mut e) == 0 { break; }
             }
         }
@@ -128,7 +157,6 @@ fn tray(hwnd: isize, add: bool) {
 enum UserEvent {
     Host(String),
     ShowWindow,
-    Close,
 }
 
 fn main() {
@@ -147,6 +175,8 @@ fn main() {
         .unwrap();
 
     let (tx, rx): (Sender<String>, _) = channel();
+    // A second handle so the shim reader can queue auto-execute scripts.
+    let tx_auto = tx.clone();
 
     // Fresh start: bring in saved cookies automatically (now handled by Rust).
     if engine::load_accounts().is_empty() { engine::import_accounts(&proxy); }
@@ -196,7 +226,18 @@ fn main() {
         let reader = BufReader::new(stdout);
         for line in reader.lines() {
             match line {
-                Ok(s) => { let _ = engine_proxy.send_event(UserEvent::Host(s)); }
+                Ok(s) => {
+                    // A successful attach is the trigger for the autoexec folder.
+                    if s.contains("\"op\":\"attach\"") && s.contains("\"ok\":true") {
+                        engine::run_autoexec(&tx_auto);
+                    }
+                    // The shim only knows the one account it just added; ask Rust
+                    // for the full list so the UI doesn't lose the others.
+                    if s.contains("\"op\":\"loginSaved\"") {
+                        engine::send_accounts(&engine_proxy);
+                    }
+                    let _ = engine_proxy.send_event(UserEvent::Host(s));
+                }
                 Err(_) => break,
             }
         }
@@ -207,10 +248,8 @@ fn main() {
         RawWindowHandle::Win32(h) => h.hwnd.get() as isize,
         _ => 0,
     };
-    let size = window.inner_size();
     round_window(hwnd);
     tray(hwnd, true);
-    let close_proxy = proxy.clone();
     let show_proxy = proxy.clone();
 
     let html = include_str!("../ui/index.html").to_string();
@@ -272,31 +311,33 @@ fn main() {
                 // File operations belong to the host, not the engine shim.
                 // Forwarding these used to produce "unknown op" errors on every keystroke.
                 "save" | "saveAll" => {
-                    let exe_dir = std::env::current_exe()
-                        .ok().and_then(|p| p.parent().map(|d| d.to_path_buf()));
-                    if let Some(dir) = exe_dir {
-                        let ws = dir.join("workspace");
-                        let _ = std::fs::create_dir_all(&ws);
-                        let safe = |s: &str| !s.is_empty() && !s.contains("..") &&
-                            !s.contains('/') && !s.contains('\\');
-                        if kind == "save" {
-                            let name = parsed.get("name").and_then(|v| v.as_str())
-                                .filter(|s| safe(s)).unwrap_or("script.lua");
-                            let code = parsed.get("code").and_then(|v| v.as_str()).unwrap_or("");
-                            let _ = std::fs::write(ws.join(name), code);
-                        } else if let Some(tabs) = parsed.get("tabs").and_then(|v| v.as_str()) {
-                            if let Ok(list) = serde_json::from_str::<Vec<serde_json::Value>>(tabs) {
-                                for t in list {
-                                    let name = t.get("title").and_then(|v| v.as_str())
-                                        .filter(|s| safe(s)).unwrap_or("tab.lua");
-                                    let code = t.get("code").and_then(|v| v.as_str()).unwrap_or("");
-                                    let _ = std::fs::write(ws.join(name), code);
-                                }
+                    let ws = engine::workspace_dir();
+                    if kind == "save" {
+                        let raw = parsed.get("name").and_then(|v| v.as_str()).unwrap_or("script.lua");
+                        let name = engine::sanitize_name(raw);
+                        let code = parsed.get("code").and_then(|v| v.as_str()).unwrap_or("");
+                        let _ = std::fs::write(ws.join(name), code);
+                    } else if let Some(tabs) = parsed.get("tabs").and_then(|v| v.as_str()) {
+                        if let Ok(list) = serde_json::from_str::<Vec<serde_json::Value>>(tabs) {
+                            for t in list {
+                                let raw = t.get("title").and_then(|v| v.as_str()).unwrap_or("tab.lua");
+                                let name = engine::sanitize_name(raw);
+                                let code = t.get("code").and_then(|v| v.as_str()).unwrap_or("");
+                                let _ = std::fs::write(ws.join(name), code);
                             }
                         }
                     }
                 }
-                "openFile" => { /* file listing is local to the UI; nothing to forward */ }
+                // Workspace browsing: Rust owns the folder, the UI just renders it.
+                "listFiles" => engine::list_files(&proxy),
+                "openFile" => {
+                    let name = parsed.get("name").and_then(|v| v.as_str()).unwrap_or("");
+                    engine::open_file(name, &proxy);
+                }
+                "autoexec" => {
+                    let on = parsed.get("enabled").and_then(|v| v.as_bool()).unwrap_or(true);
+                    engine::AUTOEXEC.store(on, std::sync::atomic::Ordering::Relaxed);
+                }
                 // Everything that doesn't require the proprietary engine is now Rust.
                 "loginSaved" => {
                     // The UI already sent the account; just refresh the list.
@@ -315,6 +356,8 @@ fn main() {
                     thread::spawn(move || engine::fetch_servers(&p, &px));
                 }
                 "launchGroup" => {
+                    let _ = std::fs::write("meitnerium-rust.log",
+                        std::fs::read_to_string("meitnerium-rust.log").unwrap_or_default() + "LAUNCH REQUEST\n");
                     let place = parsed.get("placeId").and_then(|v| v.as_str()).unwrap_or("").to_string();
                     let job = parsed.get("jobId").and_then(|v| v.as_str()).unwrap_or("").to_string();
                     let users: Vec<String> = parsed.get("users").and_then(|v| v.as_array())
@@ -325,7 +368,7 @@ fn main() {
                 }
                 // These need the .NET engine, but the surrounding work is Rust.
                 "clients" => {
-                    // Rust enumerates all Roblox processes directly — no shim round-trip.
+                    // Rust enumerates all Roblox processes directly - no shim round-trip.
                     let clients = engine::list_clients(&[]);
                     let _ = proxy.send_event(UserEvent::Host(
                         serde_json::json!({ "type": "clients", "clients": clients }).to_string()));
@@ -365,13 +408,8 @@ fn main() {
                 let _ = webview.evaluate_script(&js);
             }
             Event::UserEvent(UserEvent::ShowWindow) => window.set_visible(true),
-            Event::WindowEvent { event: WindowEvent::Resized(size), .. } => {
+            Event::WindowEvent { event: WindowEvent::Resized(_), .. } => {
                 round_window(hwnd);
-            }
-            Event::UserEvent(UserEvent::Close) => {
-                tray(hwnd, false);
-                if let Some(c) = child_for_exit.lock().unwrap().as_mut() { let _ = c.kill(); }
-                target.exit();
             }
             Event::WindowEvent { event: WindowEvent::CloseRequested, .. } => {
                 tray(hwnd, false);
