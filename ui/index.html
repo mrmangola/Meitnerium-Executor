@@ -298,9 +298,8 @@ svg.i{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.7;stro
 ::-webkit-scrollbar-thumb{border-radius:6px;border:2px solid transparent;background-clip:padding-box}
 
 /* plain logo, no tile, no glow */
-.logo,.logo img,.hero-mark,.hero-mark img{background:transparent!important}
 .logo{width:30px;height:30px;justify-content:center;margin-right:10px}
-.logo img{width:28px;height:28px;object-fit:contain;image-rendering:auto;background:transparent!important}
+.logo img{width:28px;height:28px;object-fit:contain;image-rendering:auto}
 .logo.corner{width:22px;height:22px;margin:0 12px 0 0;opacity:.8}
 .logo.corner img{width:20px;height:20px}
 .hero-mark{width:92px;height:92px;flex:none;display:grid;place-items:center}
@@ -528,6 +527,14 @@ html::view-transition,::view-transition,
   <section class="view" id="view-settings">
     <div class="settings"><div class="set-wrap">
       <div class="set-head"><h1>Settings</h1><p>Tune the look and feel of Meitnerium. Changes save automatically.</p></div>
+      <div class="set-card wide" style="margin-bottom:18px"><h2>AI Bridge (MCP)</h2><div class="sub">Let an AI client control Roblox: execute code, inspect scripts, spy on remotes. Dashboard: localhost:16384</div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">
+          <button class="primary" onclick="bridge.mcpStart()">Start MCP</button>
+          <button onclick="bridge.mcpStop()">Stop MCP</button>
+          <button onclick="bridge.mcpInject()">Connect Roblox</button>
+          <button onclick="window.open('http://localhost:16384/','_blank','noopener')">Dashboard</button>
+        </div>
+      </div>
       <div class="set-grid">
         <div class="set-card wide"><h2><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 000 18z" fill="currentColor"/></svg>Themes</h2><div class="sub">Each theme sets the palette and the highlight color.</div><div class="tgrid" id="themeGrid"></div></div>
         <div class="set-card"><h2><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 8l-5 4 5 4"/><path d="M16 8l5 4-5 4"/><path d="M14 5l-4 14"/></svg>Editor</h2><div class="sub">How your scripts are displayed.</div>
@@ -747,7 +754,7 @@ function setTheme(name,silent,ev){
   }
   setStatus('Theme: '+t.name);
 }
-(function(){ setTheme('obsidian',true); })();
+(function(){ let t='obsidian'; try{t=localStorage.getItem('mTheme')||'obsidian';}catch(e){} setTheme(t,true); })();
 
 const PREF_DEFAULTS={tabSize:4,fontFamily:'consolas',syntax:true,anim:true,grid:true,blur:true,toasts:true};
 const FONTS={consolas:'"Consolas","Cascadia Mono","Menlo",monospace',cascadia:'"Cascadia Code","Cascadia Mono","Consolas",monospace',jetbrains:'"JetBrains Mono","Fira Code","Consolas",monospace',courier:'"Courier New",Courier,monospace'};
@@ -926,6 +933,10 @@ window.bridge = {
   attach(pid){post({type:'attach',pid:pid})},
   inject(){post({type:'inject'})},
   login(){post({type:'login'})},
+  mcpStart(){post({type:'mcpStart'})},
+  mcpStop(){post({type:'mcpStop'})},
+  mcpStatus(){post({type:'mcpStatus'})},
+  mcpInject(){post({type:'mcpInject'})},
   importAccounts(){post({type:'importAccounts'})},
   execute(code){post({type:'execute',code:code})},
   launch(){post({type:'launch'})},
@@ -957,6 +968,12 @@ window.onHostMessage = function(raw){
     if(e.ok){ toast('Imported '+(e.count||0)+' account'+(e.count===1?'':'s')); setStatus('Accounts imported'); }
     else { setStatus('Import failed: '+(e.error||'unknown')); }
   }
+  if(e.type==='result' && e.op==='mcpStart'){
+    if(e.ok){ setStatus('AI bridge running on localhost:16384'); toast('MCP started'); }
+    else { setStatus('MCP failed: '+(e.error||'missing')); toast('MCP failed'); }
+  }
+  if(e.type==='result' && e.op==='mcpStop'){ setStatus('AI bridge stopped'); toast('MCP stopped'); }
+  if(e.type==='result' && e.op==='mcpInject'){ setStatus('Connecting Roblox to AI bridge...'); toast('Connector sent'); }
   if(e.type==='result' && e.op==='addAccount'){
     if(e.ok){ toast('Saved '+(e.username||'account')); setStatus('Cookie saved for '+(e.username||'account')); }
     else { setStatus('Failed: '+(e.error||'unknown')); toast('Enter a username'); }
