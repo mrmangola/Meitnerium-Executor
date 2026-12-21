@@ -1,7 +1,12 @@
 // All non-engine logic lives in Rust. The C# shim only forwards engine calls.
 use serde_json::{json, Value};
-use std::process::Command;
 use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::Sender;
+
+// Auto-execute scripts after a successful attach. Toggled from Settings.
+pub static AUTOEXEC: AtomicBool = AtomicBool::new(true);
 
 fn exe_dir() -> PathBuf {
     std::env::current_exe()
@@ -11,6 +16,34 @@ fn exe_dir() -> PathBuf {
 }
 
 pub fn accounts_path() -> PathBuf { exe_dir().join("accounts.json") }
+
+// Scripts saved from the editor live here, beside the executable.
+pub fn workspace_dir() -> PathBuf {
+    let d = exe_dir().join("workspace");
+    let _ = std::fs::create_dir_all(&d);
+    d
+}
+
+// Scripts dropped here run automatically once a client is attached.
+pub fn autoexec_dir() -> PathBuf {
+    let d = exe_dir().join("autoexec");
+    let _ = std::fs::create_dir_all(&d);
+    d
+}
+
+// Tab titles become file names, so strip anything Windows rejects.
+pub fn sanitize_name(s: &str) -> String {
+    let cleaned: String = s
+        .chars()
+        .map(|c| match c {
+            '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*' => '_',
+            c if (c as u32) < 32 => '_',
+            c => c,
+        })
+        .collect();
+    let trimmed = cleaned.trim().trim_matches('.').trim().to_string();
+    if trimmed.is_empty() { "script.lua".to_string() } else { trimmed }
+}
 
 pub fn load_accounts() -> Vec<Value> {
     std::fs::read_to_string(accounts_path())
@@ -162,23 +195,27 @@ pub fn fetch_servers(place_id: &str, proxy: &winit::event_loop::EventLoopProxy<s
 // Roblox returns 403 with an x-csrf-token header on the first call; ureq
 // returns that as Err(Error::Status), so we must read the token from it.
 fn auth_ticket(cookie: &str) -> Option<String> {
-    fn post(cookie: &str, csrf: Option<&str>) -> Result<ureq::Response, ureq::Error> {
+    // Cookies copied from the browser already start with the .ROBLOSECURITY
+    // value ("_|WARNING..."). Only add the cookie name if it isn't there.
+    let value = if cookie.contains(".ROBLOSECURITY=") { cookie.trim().to_string() }
+                else { format!(".ROBLOSECURITY={}", cookie.trim()) };
+    fn post(value: &str, csrf: Option<&str>) -> Result<ureq::Response, ureq::Error> {
         let mut req = ureq::post("https://auth.roblox.com/v1/authentication-ticket");
-        req = req.set("Cookie", &format!(".ROBLOSECURITY={}", cookie));
+        req = req.set("Cookie", value);
         req = req.set("Referer", "https://www.roblox.com/games/");
         req = req.set("Content-Type", "application/json");
         if let Some(c) = csrf { req = req.set("X-CSRF-TOKEN", c); }
         req.send("".as_bytes())
     }
 
-    let csrf = match post(cookie, None) {
+    let csrf = match post(&value, None) {
         Ok(res) => res.header("x-csrf-token").map(|s| s.to_string()),
         Err(ureq::Error::Status(_, res)) => res.header("x-csrf-token").map(|s| s.to_string()),
         Err(_) => None,
     };
     let res = match &csrf {
-        Some(c) => post(cookie, Some(c)),
-        None => post(cookie, None),
+        Some(c) => post(&value, Some(c)),
+        None => post(&value, None),
     };
     match res {
         Ok(r) => r.header("rbx-authentication-ticket").map(|s| s.to_string()),
@@ -201,8 +238,16 @@ pub fn launch_group(place_id: &str, job_id: &str, users: &[String], proxy: &wini
             .find(|a| a.get("username").and_then(|v| v.as_str()) == Some(user.as_str()))
             .and_then(|a| a.get("cookie").and_then(|v| v.as_str()))
             .unwrap_or("").to_string();
-        if cookie.is_empty() { continue; }
-        let Some(ticket) = auth_ticket(&cookie) else { continue; };
+        if cookie.is_empty() {
+            let _ = proxy.send_event(super::UserEvent::Host(
+                json!({ "type": "log", "text": format!("No cookie for {}", user) }).to_string()));
+            continue;
+        }
+        let Some(ticket) = auth_ticket(&cookie) else {
+            let _ = proxy.send_event(super::UserEvent::Host(
+                json!({ "type": "log", "text": format!("Auth failed for {} (cookie rejected)", user) }).to_string()));
+            continue;
+        };
         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_millis();
         let tracker = 100_000_000_000u64 + (std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_nanos() as u64 % 30_000_000_000);
         let uri = if place_id.trim().is_empty() {
@@ -251,6 +296,72 @@ pub fn find_player() -> Option<PathBuf> {
         }
     }
     None
+}
+
+// List every script saved in the workspace folder, newest first.
+pub fn list_files(proxy: &winit::event_loop::EventLoopProxy<super::UserEvent>) {
+    let dir = workspace_dir();
+    let mut files: Vec<Value> = Vec::new();
+    if let Ok(entries) = std::fs::read_dir(&dir) {
+        for e in entries.flatten() {
+            let path = e.path();
+            if !path.is_file() { continue; }
+            let name = e.file_name().to_string_lossy().to_string();
+            let meta = e.metadata().ok();
+            let size = meta.as_ref().map(|m| m.len()).unwrap_or(0);
+            let modified = meta
+                .as_ref()
+                .and_then(|m| m.modified().ok())
+                .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                .map(|d| d.as_secs())
+                .unwrap_or(0);
+            files.push(json!({ "name": name, "size": size, "modified": modified }));
+        }
+    }
+    files.sort_by(|a, b| {
+        let am = a.get("modified").and_then(|v| v.as_u64()).unwrap_or(0);
+        let bm = b.get("modified").and_then(|v| v.as_u64()).unwrap_or(0);
+        bm.cmp(&am)
+    });
+    let _ = proxy.send_event(super::UserEvent::Host(
+        json!({ "type": "files", "files": files }).to_string()));
+}
+
+// Read one workspace script and hand its text to the editor.
+pub fn open_file(name: &str, proxy: &winit::event_loop::EventLoopProxy<super::UserEvent>) {
+    let safe = sanitize_name(name);
+    let path = workspace_dir().join(&safe);
+    match std::fs::read_to_string(&path) {
+        Ok(code) => {
+            let _ = proxy.send_event(super::UserEvent::Host(
+                json!({ "type": "file", "name": safe, "code": code }).to_string()));
+        }
+        Err(e) => {
+            let _ = proxy.send_event(super::UserEvent::Host(
+                json!({ "type": "result", "op": "openFile", "ok": false, "error": e.to_string() }).to_string()));
+        }
+    }
+}
+
+// Run every script in the autoexec folder, in name order, after an attach.
+pub fn run_autoexec(tx: &Sender<String>) {
+    if !AUTOEXEC.load(Ordering::Relaxed) { return; }
+    let dir = autoexec_dir();
+    let mut scripts: Vec<PathBuf> = Vec::new();
+    if let Ok(entries) = std::fs::read_dir(&dir) {
+        for e in entries.flatten() {
+            let p = e.path();
+            if !p.is_file() { continue; }
+            let ext = p.extension().and_then(|s| s.to_str()).unwrap_or("").to_ascii_lowercase();
+            if matches!(ext.as_str(), "lua" | "luau" | "txt") { scripts.push(p); }
+        }
+    }
+    scripts.sort();
+    for p in scripts {
+        let Ok(code) = std::fs::read_to_string(&p) else { continue };
+        if code.trim().is_empty() { continue; }
+        let _ = tx.send(json!({ "op": "execute", "code": code }).to_string());
+    }
 }
 
 // List every running Roblox process with its state (was in C#).
