@@ -174,6 +174,9 @@ fn main() {
         .build(&event_loop)
         .unwrap();
 
+    // MCP bridge process (Node core), controlled from the UI.
+    let mcp_child: Arc<Mutex<Option<Child>>> = Arc::new(Mutex::new(None));
+
     let (tx, rx): (Sender<String>, _) = channel();
     // A second handle so the shim reader can queue auto-execute scripts.
     let tx_auto = tx.clone();
@@ -337,6 +340,51 @@ fn main() {
                 "autoexec" => {
                     let on = parsed.get("enabled").and_then(|v| v.as_bool()).unwrap_or(true);
                     engine::AUTOEXEC.store(on, std::sync::atomic::Ordering::Relaxed);
+                }
+                // AI bridge (MCP) controls.
+                "mcpStart" => {
+                    let mut slot = mcp_child.lock().unwrap();
+                    if slot.as_ref().map(|c| c.id()).is_none() {
+                        let dir = std::env::current_exe().ok()
+                            .and_then(|p| p.parent().map(|d| d.join("mcp")));
+                        if let Some(d) = dir {
+                            let core = d.join("dist").join("core.js");
+                            if core.exists() {
+                                let node = std::path::PathBuf::from(r"C:\Program Files\nodejs\node.exe");
+                                let exe = if node.exists() { node } else { std::path::PathBuf::from("node") };
+                                if let Ok(c) = Command::new(exe).arg(core).current_dir(&d)
+                                    .creation_flags(0x0800_0000)
+                                    .stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn() {
+                                    *slot = Some(c);
+                                }
+                            }
+                        }
+                    }
+                    let running = slot.as_ref().map(|c| c.id()).is_some();
+                    let _ = proxy.send_event(UserEvent::Host(
+                        serde_json::json!({ "type": "result", "op": "mcpStart", "ok": running,
+                            "error": if running { serde_json::Value::Null } else { serde_json::json!("Node.js or MCP files missing") } }).to_string()));
+                }
+                "mcpStop" => {
+                    let mut slot = mcp_child.lock().unwrap();
+                    if let Some(c) = slot.take() {
+                        let _ = Command::new("taskkill").args(["/PID", &c.id().to_string(), "/T", "/F"])
+                            .creation_flags(0x0800_0000).output();
+                    }
+                    let _ = proxy.send_event(UserEvent::Host(
+                        serde_json::json!({ "type": "result", "op": "mcpStop", "ok": true }).to_string()));
+                }
+                "mcpStatus" => {
+                    let running = mcp_child.lock().unwrap().as_ref().map(|c| c.id()).is_some();
+                    let _ = proxy.send_event(UserEvent::Host(
+                        serde_json::json!({ "type": "result", "op": "mcpStatus", "running": running }).to_string()));
+                }
+                "mcpInject" => {
+                    let script = "while not getgenv().MCP_Loaded do pcall(function() loadstring(game:HttpGet('http://localhost:16384/script.luau'))() end) task.wait(0.15) end";
+                    let normalized = serde_json::json!({ "op": "execute", "code": script }).to_string();
+                    let _ = tx.send(normalized);
+                    let _ = proxy.send_event(UserEvent::Host(
+                        serde_json::json!({ "type": "result", "op": "mcpInject", "ok": true }).to_string()));
                 }
                 // Everything that doesn't require the proprietary engine is now Rust.
                 "loginSaved" => {
