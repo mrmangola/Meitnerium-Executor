@@ -298,8 +298,9 @@ svg.i{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.7;stro
 ::-webkit-scrollbar-thumb{border-radius:6px;border:2px solid transparent;background-clip:padding-box}
 
 /* plain logo, no tile, no glow */
+.logo,.logo img,.hero-mark,.hero-mark img{background:transparent!important}
 .logo{width:30px;height:30px;justify-content:center;margin-right:10px}
-.logo img{width:28px;height:28px;object-fit:contain;image-rendering:auto}
+.logo img{width:28px;height:28px;object-fit:contain;image-rendering:auto;background:transparent!important}
 .logo.corner{width:22px;height:22px;margin:0 12px 0 0;opacity:.8}
 .logo.corner img{width:20px;height:20px}
 .hero-mark{width:92px;height:92px;flex:none;display:grid;place-items:center}
@@ -746,7 +747,7 @@ function setTheme(name,silent,ev){
   }
   setStatus('Theme: '+t.name);
 }
-(function(){ let t='obsidian'; try{t=localStorage.getItem('mTheme')||'obsidian';}catch(e){} setTheme(t,true); })();
+(function(){ setTheme('obsidian',true); })();
 
 const PREF_DEFAULTS={tabSize:4,fontFamily:'consolas',syntax:true,anim:true,grid:true,blur:true,toasts:true};
 const FONTS={consolas:'"Consolas","Cascadia Mono","Menlo",monospace',cascadia:'"Cascadia Code","Cascadia Mono","Consolas",monospace',jetbrains:'"JetBrains Mono","Fira Code","Consolas",monospace',courier:'"Courier New",Courier,monospace'};
