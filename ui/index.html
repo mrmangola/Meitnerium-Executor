@@ -611,14 +611,60 @@ function highlight(src){
   out += esc(src.slice(last));
   return out+'\n';
 }
-function render(){
+// Fast editor rendering: debounce highlight and only paint visible lines
+// for large scripts, avoiding full-document regex + DOM rebuild per keystroke.
+let hlTimer=null, hlGen=0, lastHlKey='';
+function render(force){
   const code=$('code').value;
-  $('highlight').innerHTML = highlight(code);
   const n = code.split('\n').length;
-  $('gutter').textContent = Array.from({length:n},(_,i)=>i+1).join('\n');
+  const g=$('gutter');
+  if(force || g.dataset.lines !== String(n)){
+    let s=''; for(let i=1;i<=n;i++) s+=i+'\n';
+    g.textContent=s; g.dataset.lines=String(n);
+  }
+  const big = code.length > 20000;
+  if(big && !force){
+    clearTimeout(hlTimer);
+    const gen=++hlGen;
+    hlTimer=setTimeout(()=>{ if(gen===hlGen) renderHighlight(code); }, 140);
+  } else {
+    clearTimeout(hlTimer); hlGen++;
+    renderHighlight(code);
+  }
 }
-function syncScroll(){ $('highlight').scrollTop=$('code').scrollTop; $('gutter').scrollTop=$('code').scrollTop; }
-function afterEdit(){ tabs[active].code=$('code').value; tabs[active].dirty=true; renderTabs(); render(); schedulePersist(); updateStats(); }
+function renderHighlight(code){
+  const pre=$('highlight');
+  const key=code.length+':'+code.slice(0,200)+':'+code.slice(-200)+':'+pre.dataset.scroll;
+  if(key===lastHlKey) return;
+  lastHlKey=key;
+  if(code.length > 60000){
+    // Only highlight the visible window of a huge script.
+    const ta=$('code');
+    const lines=code.split('\n');
+    const lh=21, top=Math.max(0, Math.floor(ta.scrollTop/lh)-10);
+    const vis=Math.ceil(ta.clientHeight/lh)+25;
+    const chunk=lines.slice(top,top+vis).join('\n');
+    pre.style.paddingTop=(14+top*lh)+'px';
+    pre.innerHTML='\n'.repeat(top)+highlight(chunk);
+  } else {
+    pre.style.paddingTop='';
+    pre.innerHTML=highlight(code);
+  }
+}
+function syncScroll(){
+  const st=$('code').scrollTop;
+  $('highlight').scrollTop=st;
+  $('gutter').scrollTop=st;
+  if($('code').value.length > 60000){
+    $('highlight').dataset.scroll=String(st);
+    clearTimeout(hlTimer);
+    hlTimer=setTimeout(()=>renderHighlight($('code').value), 90);
+  }
+}
+function afterEdit(){
+  tabs[active].code=$('code').value; tabs[active].dirty=true;
+  renderTabs(); render(); schedulePersist(); updateStats();
+}
 const PAIRS = {'(':')', '[':']', '{':'}', '"':'"', "'":"'"};
 $('code').addEventListener('keydown', e=>{
   const t=$('code');
@@ -666,14 +712,14 @@ function renderTabs(){
   });
   const plus=document.createElement('button'); plus.textContent='+'; plus.onclick=newScript; box.appendChild(plus); tabsRendered=true; moveInd(box);
 }
-function selectTab(i){ persist(); active=i; $('code').value=tabs[active].code; renderTabs(); render(); }
+function selectTab(i){ persist(); active=i; $('code').value=tabs[active].code; renderTabs(); render(true); }
 function newScript(){
   persist();
   tabs[active].code=$('code').value;
   tabs.push({title:'Script '+(tabs.length),code:''}); active=tabs.length-1;
   $('code').value=''; renderTabs(); render(); show('editor');
 }
-function openFile(path,code){ persist(); tabs.push({title:path.split(/[\\/]/).pop(),code:code}); active=tabs.length-1; $('code').value=code; renderTabs(); render(); show('editor'); }
+function openFile(path,code){ persist(); tabs.push({title:path.split(/[\\/]/).pop(),code:code}); active=tabs.length-1; $('code').value=code; renderTabs(); render(true); show('editor'); }
 function clearCode(){ $('code').value=''; tabs[active].code=''; render(); }
 function copyCode(){ navigator.clipboard.writeText($('code').value).then(()=>setStatus('Copied')); }
 function openDialog(){ setStatus('File discovery disabled'); }
@@ -827,7 +873,7 @@ function persist(){
   }
 }
 let saveTimer=null;
-function schedulePersist(){ clearTimeout(saveTimer); saveTimer=setTimeout(persist,250); }
+function schedulePersist(){ clearTimeout(saveTimer); saveTimer=setTimeout(persist, $('code').value.length > 20000 ? 1200 : 250); }
 function removeTab(i){
   if(tabs.length<=1) return;
   tabs.splice(i,1);
@@ -942,7 +988,7 @@ function boot(){
     const raw=localStorage.getItem('mTabs');
     if(raw){ const o=JSON.parse(raw); if(o.tabs&&o.tabs.length){ tabs=o.tabs; active=Math.min(o.active||0,tabs.length-1); $('code').value=tabs[active].code; } }
   }catch(e){}
-  if(!$('code').value) $('code').value=tabs[active].code; renderTabs(); render(); refreshClients(); bridge.accounts(); renderRecent(); loadPrefs(); applyExtraPrefs(); show(settings.view || 'home'); setStatus('Ready'); post({type:'boot'}); updateStats();
+  if(!$('code').value) $('code').value=tabs[active].code; renderTabs(); render(true); refreshClients(); bridge.accounts(); renderRecent(); loadPrefs(); applyExtraPrefs(); show(settings.view || 'home'); setStatus('Ready'); post({type:'boot'}); updateStats();
 }
 window.setStatus=setStatus; window.appendLog=appendLog;
 window.openFile=openFile; window.refreshClients=refreshClients;
