@@ -9,6 +9,10 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 
 mod engine;
+mod native;
+
+pub(crate) static HOST_PROXY: std::sync::Mutex<Option<winit::event_loop::EventLoopProxy<UserEvent>>> =
+    std::sync::Mutex::new(None);
 
 use winit::dpi::LogicalSize;
 use winit::event_loop::EventLoop;
@@ -162,6 +166,7 @@ enum UserEvent {
 fn main() {
     let event_loop = EventLoop::<UserEvent>::with_user_event().unwrap();
     let proxy = event_loop.create_proxy();
+    *HOST_PROXY.lock().unwrap() = Some(proxy.clone());
 
     let window = WindowBuilder::new()
         .with_title("Meitnerium Executor")
@@ -184,6 +189,10 @@ fn main() {
     // Fresh start: bring in saved cookies automatically (now handled by Rust).
     if engine::load_accounts().is_empty() { engine::import_accounts(&proxy); }
     else { engine::fill_missing_avatars(); }
+
+    // Native Kite engine session (compiled C++ injector + payload), editable source.
+    let native_session: Arc<Mutex<Option<native::NativeSession>>> = Arc::new(Mutex::new(None));
+    let native_for_ipc = native_session.clone();
 
     // Engine thread: JSON-lines to the C# shim, responses back to the UI.
     let engine_proxy = proxy.clone();
@@ -429,6 +438,64 @@ fn main() {
                     } else {
                         let _ = proxy.send_event(UserEvent::Host(
                             serde_json::json!({ "type": "result", "op": "launch", "ok": false, "error": "player not found" }).to_string()));
+                    }
+                }
+                "inject" | "attach" | "execute" | "kill" => {
+                    // Prefer the editable native engine; fall back to QuorumAPI.
+                    let op = kind.to_string();
+                    let native_ok = match op.as_str() {
+                        "inject" | "attach" => {
+                            let pid = parsed.get("pid").and_then(|v| v.as_u64()).unwrap_or(0) as u32;
+                            let target = if pid > 0 { pid } else {
+                                engine::list_clients(&[]).first()
+                                    .and_then(|c| c.get("pid").and_then(|v| v.as_u64()))
+                                    .unwrap_or(0) as u32
+                            };
+                            if target > 0 {
+                                match native::attach(target) {
+                                    Ok(s) => { *native_for_ipc.lock().unwrap() = Some(s); true }
+                                    Err(e) => {
+                                        let _ = proxy.send_event(UserEvent::Host(
+                                            serde_json::json!({ "type": "log", "text": format!("Native attach: {}", e) }).to_string()));
+                                        false
+                                    }
+                                }
+                            } else { false }
+                        }
+                        "execute" => {
+                            let code = parsed.get("code").and_then(|v| v.as_str()).unwrap_or("");
+                            let sid = format!("run-{}", std::time::SystemTime::now()
+                                .duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_millis());
+                            let guard = native_for_ipc.lock().unwrap();
+                            match guard.as_ref() {
+                                Some(s) => match s.execute(code, &sid) {
+                                    Ok(()) => true,
+                                    Err(e) => {
+                                        let _ = proxy.send_event(UserEvent::Host(
+                                            serde_json::json!({ "type": "log", "text": format!("Native execute: {}", e) }).to_string()));
+                                        false
+                                    }
+                                },
+                                None => false,
+                            }
+                        }
+                        "kill" => { *native_for_ipc.lock().unwrap() = None; false }
+                        _ => false,
+                    };
+                    if native_ok {
+                        let _ = proxy.send_event(UserEvent::Host(
+                            serde_json::json!({ "type": "result", "op": if op == "inject" { "attach" } else { &op }, "ok": true }).to_string()));
+                    } else {
+                        let normalized = match serde_json::from_str::<serde_json::Value>(msg) {
+                            Ok(mut v) => {
+                                if let Some(t) = v.get("type").and_then(|x| x.as_str()).map(|s| s.to_string()) {
+                                    v["op"] = serde_json::Value::String(t);
+                                }
+                                serde_json::to_string(&v).unwrap_or_else(|_| msg.to_string())
+                            }
+                            Err(_) => msg.to_string(),
+                        };
+                        let _ = tx.send(normalized);
                     }
                 }
                 _ => {
