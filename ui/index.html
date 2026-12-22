@@ -39,7 +39,7 @@ label{user-select:none}
 #loader.hidden{--hole:146%;opacity:0;visibility:hidden;pointer-events:none}
 .ld-grid{position:absolute;inset:-48px;background-image:linear-gradient(rgba(255,255,255,.055) 1px,transparent 1px),linear-gradient(90deg,rgba(255,255,255,.055) 1px,transparent 1px);background-size:48px 48px;
   -webkit-mask-image:radial-gradient(ellipse 60% 55% at 50% 45%,#000,transparent 75%);mask-image:radial-gradient(ellipse 60% 55% at 50% 45%,#000,transparent 75%);animation:gridDrift 6s linear infinite}
-.ld-aura{position:absolute;left:50%;top:42%;width:640px;height:640px;margin:-320px 0 0 -320px;border-radius:50%;background:radial-gradient(circle,color-mix(in srgb,var(--accent) 24%,transparent),transparent 62%);filter:blur(30px);animation:aura 4s ease-in-out infinite}
+.ld-aura{position:absolute;left:50%;top:42%;width:640px;height:640px;margin:-320px 0 0 -320px;border-radius:50%;background:radial-gradient(circle,color-mix(in srgb,var(--accent) 24%,transparent),transparent 62%);animation:aura 4s ease-in-out infinite}
 .ld-scan{position:absolute;left:0;right:0;top:-160px;height:160px;background:linear-gradient(180deg,transparent,rgba(255,255,255,.05),transparent);animation:scan 3.2s linear infinite}
 .ld-stage{position:relative;z-index:1;display:flex;flex-direction:column;align-items:center;transition:transform .95s cubic-bezier(.72,0,.18,1),opacity .6s ease .15s,filter .8s ease}
 #loader.hidden .ld-stage{transform:scale(1.4);opacity:0;filter:blur(10px)}
@@ -223,7 +223,7 @@ svg.i{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.7;stro
 .win-top svg.i{width:13px;height:13px}
 
 /* nav */
-.nav{background:var(--glass);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);gap:4px;position:relative}
+.nav{background:var(--glass);gap:4px;position:relative}
 .nav button{display:inline-flex;align-items:center;gap:8px;border-radius:6px;padding:8px 14px;font-weight:500}
 .nav button:hover{background:rgba(255,255,255,.05);transform:none}
 .nav button.active{background:linear-gradient(180deg,rgba(255,255,255,.09),rgba(255,255,255,.03));box-shadow:0 0 0 1px var(--ring) inset}
@@ -294,7 +294,7 @@ svg.i{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.7;stro
 .acc-row:hover{border-color:var(--line);background:rgba(255,255,255,.05)}
 .acc-avatar{width:24px;height:24px;border-radius:50%;object-fit:cover;flex:none;margin-left:8px;background:var(--surface)}
 .file{padding:10px 14px;border:1px solid var(--line-soft);border-radius:6px;margin-bottom:6px;background:rgba(255,255,255,.03)}
-.toast{border-radius:7px;background:var(--glass);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);border-color:var(--ring);animation:toastIn .3s var(--ease)}
+.toast{border-radius:7px;background:var(--glass);border-color:var(--ring);animation:toastIn .3s var(--ease)}
 ::-webkit-scrollbar-thumb{border-radius:6px;border:2px solid transparent;background-clip:padding-box}
 
 /* plain logo, no tile, no glow */
@@ -418,6 +418,29 @@ body.no-blur *{-webkit-backdrop-filter:none!important;backdrop-filter:none!impor
 /* Keep view transitions transparent: WebView2 snapshots otherwise flash white. */
 html::view-transition,::view-transition,
 ::view-transition-old(root),::view-transition-new(root){background:transparent !important;}
+
+/* Performance: avoid expensive compositing / continuous repaints in WebView2 */
+*,*::before,*::after{
+  -webkit-backdrop-filter:none!important;
+  backdrop-filter:none!important;
+}
+body.no-anim *,body.no-anim *::before,body.no-anim *::after{
+  animation:none!important;
+  transition:none!important;
+}
+/* remove infinite animations once the loader is gone */
+#loader:not(.hidden) *{animation-play-state:running}
+
+/* Stop continuous idle repaints in the main UI (intro loader unaffected). */
+body:not(.no-anim) .home-title,
+body:not(.no-anim) .hero-mark img,
+body:not(.no-anim) .dot{
+  animation:none!important;
+}
+body:not(.no-anim) #loader.hidden *,
+body:not(.no-anim) #loader:not(:root) ~ .view *{
+  will-change:auto;
+}
 </style>
 </head>
 <body>
@@ -892,7 +915,7 @@ function loadPrefs(){
   if(!loader) return;
   const T=$('ldTitle');
   if(T){ const txt=T.textContent; T.textContent=''; Array.from(txt).forEach((c,i)=>{ const sp=document.createElement('span'); sp.textContent=c; sp.style.animationDelay=(.45+i*.07)+'s,'+(1.7+i*.09)+'s'; T.appendChild(sp); }); }
-  for(let i=0;i<40;i++){
+  for(let i=0;i<12;i++){
     const p=document.createElement('span'); p.className='particle'+(i%4===0?' acc':'');
     p.style.left=Math.random()*100+'vw'; p.style.top=(30+Math.random()*70)+'vh';
     p.style.animationDelay=(-Math.random()*4)+'s'; p.style.animationDuration=(3+Math.random()*3)+'s';
@@ -911,7 +934,7 @@ function loadPrefs(){
     if(msg!==last){ st.textContent=msg; last=msg; st.classList.remove('swap'); void st.offsetWidth; st.classList.add('swap'); }
     if(t<1) requestAnimationFrame(frame); else finish();
   }
-  function finish(){ loader.classList.add('done'); setTimeout(()=>loader.classList.add('hidden'),450); setTimeout(()=>loader.remove(),2200); }
+  function finish(){ loader.classList.add('done'); setTimeout(()=>loader.classList.add('hidden'),450); setTimeout(()=>{loader.style.display='none';loader.remove();},700); }
   requestAnimationFrame(frame);
 })();
 function boot(){
