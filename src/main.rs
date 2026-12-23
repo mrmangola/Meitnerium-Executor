@@ -452,31 +452,43 @@ fn main() {
                                     .unwrap_or(0) as u32
                             };
                             if target > 0 {
-                                match native::attach(target) {
-                                    Ok(s) => { *native_for_ipc.lock().unwrap() = Some(s); true }
-                                    Err(e) => {
-                                        let _ = proxy.send_event(UserEvent::Host(
-                                            serde_json::json!({ "type": "log", "text": format!("Native attach: {}", e) }).to_string()));
-                                        false
+                                let px = proxy.clone();
+                                let slot = native_for_ipc.clone();
+                                thread::spawn(move || match native::attach(target) {
+                                    Ok(s) => {
+                                        *slot.lock().unwrap() = Some(s);
+                                        let _ = px.send_event(UserEvent::Host(
+                                            serde_json::json!({ "type": "result", "op": "attach", "ok": true }).to_string()));
                                     }
-                                }
+                                    Err(e) => {
+                                        let _ = px.send_event(UserEvent::Host(
+                                            serde_json::json!({ "type": "log", "text": format!("Attach: {}", e) }).to_string()));
+                                    }
+                                });
+                                true
                             } else { false }
                         }
                         "execute" => {
-                            let code = parsed.get("code").and_then(|v| v.as_str()).unwrap_or("");
+                            let code = parsed.get("code").and_then(|v| v.as_str()).unwrap_or("").to_string();
                             let sid = format!("run-{}", std::time::SystemTime::now()
                                 .duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_millis());
-                            let guard = native_for_ipc.lock().unwrap();
-                            match guard.as_ref() {
-                                Some(s) => match s.execute(code, &sid) {
-                                    Ok(()) => true,
-                                    Err(e) => {
-                                        let _ = proxy.send_event(UserEvent::Host(
-                                            serde_json::json!({ "type": "log", "text": format!("Native execute: {}", e) }).to_string()));
-                                        false
+                            // Send on a worker thread so a big script never blocks the UI/IPC thread.
+                            let px = proxy.clone();
+                            let session = native_for_ipc.clone();
+                            let has_native = session.lock().unwrap().is_some();
+                            if has_native {
+                                thread::spawn(move || {
+                                    let guard = session.lock().unwrap();
+                                    if let Some(s) = guard.as_ref() {
+                                        if let Err(e) = s.execute(&code, &sid) {
+                                            let _ = px.send_event(UserEvent::Host(
+                                                serde_json::json!({ "type": "log", "text": format!("Execute: {}", e) }).to_string()));
+                                        }
                                     }
-                                },
-                                None => false,
+                                });
+                                true
+                            } else {
+                                false // fall through to Quorum shim
                             }
                         }
                         "kill" => { *native_for_ipc.lock().unwrap() = None; false }
