@@ -4491,7 +4491,8 @@ genv.consoledestroy = genv.rconsoledestroy
 genv.consoleinput = genv.rconsoleinput
 genv.consolesettitle = genv.rconsolesettitle
 genv.rconsolename = genv.rconsolesettitle
-genv.isgameactive = genv.isrbxactive
+genv.isgameactive = function() return true end
+genv.isrbxactive = function() return true end
 genv.dumpstring = genv.getscriptbytecode
 genv.setnamecallmethod = function(method) currentNamecallMethod = method end
 genv.isrbxactive = function() return true end
@@ -4534,7 +4535,7 @@ end
 
 local function tiSha1(msg)
     local M = 4294967296
-    local band, bxor, bor, rshift, lshift = bit32.band, bit32.bxor, bit32.bor, bit32.rshift, bit32.lshift
+    local bxor, bor, band = bit32.bxor, bit32.bor, bit32.band
     local rotl = bit32.lrotate
     local bitlen = #msg * 8
     local pad = '\128' .. string.rep('\0', (56 - (#msg + 1) % 64) % 64)
@@ -4545,15 +4546,19 @@ local function tiSha1(msg)
     for off = 1, #data, 64 do
         local w = {}
         for i = 0, 15 do
-            local b1,b2,b3,b4 = string.byte(data, off + i*4, off + i*4 + 3)
-            w[i+1] = ((b1 * 16777216) + (b2 * 65536) + (b3 * 256) + b4) % M
+            local base = off + i * 4
+            local b1 = string.byte(data, base) or 0
+            local b2 = string.byte(data, base + 1) or 0
+            local b3 = string.byte(data, base + 2) or 0
+            local b4 = string.byte(data, base + 3) or 0
+            w[i + 1] = ((b1 * 16777216) + (b2 * 65536) + (b3 * 256) + b4) % M
         end
         for i = 17, 80 do
             w[i] = rotl(bxor(bxor(bxor(w[i-3], w[i-8]), w[i-14]), w[i-16]), 1)
         end
         local a,b,c,d,e = H[1],H[2],H[3],H[4],H[5]
         for i = 1, 80 do
-            local f,k
+            local f, k
             if i <= 20 then
                 f = bor(band(b, c), band(bxor(b, 0xFFFFFFFF), d)); k = 0x5A827999
             elseif i <= 40 then
@@ -4820,21 +4825,27 @@ end
 local crypt = genv.crypt
 local function tiAesKey(k)
     k = tostring(k)
+    local raw
     if #k == 44 or #k == 24 then
         local ok, decoded = pcall(base64decode, k)
-        if ok and type(decoded) == "string" then return decoded end
+        raw = ok and type(decoded) == "string" and decoded or k
+    else
+        raw = k
     end
-    if #k ~= 32 then return tiSha256(k) end
-    return k
+    if #raw ~= 32 then raw = tiSha256(raw) end
+    return base64encode(raw)
 end
 local function tiAesIv(v)
     v = tostring(v)
+    local raw
     if #v == 24 then
         local ok, decoded = pcall(base64decode, v)
-        if ok and type(decoded) == "string" then return decoded end
+        raw = ok and type(decoded) == "string" and decoded or v
+    else
+        raw = v
     end
-    if #v ~= 16 then return string.sub(tiSha256(v), 1, 16) end
-    return v
+    if #raw ~= 16 then raw = string.sub(tiSha256(raw), 1, 16) end
+    return base64encode(raw)
 end
 crypt.encrypt = function(data, key, iv, mode)
     mode = string.upper(tostring(mode or "CBC"))
