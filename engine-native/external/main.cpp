@@ -1,6 +1,7 @@
 // Built by C-Master
 #include <Windows.h>
 #include <winhttp.h>
+#include <bcrypt.h>
 
 #include <algorithm>
 #include <atomic>
@@ -1410,6 +1411,64 @@ class ExternalExecutor {
                                                 FieldString(fields, "token"), ParseAddressField(fields, "capacity"), body, diag)) {
                 response.status = 503;
                 response.body = diag.empty() ? "filtertable failed" : diag;
+                return;
+            }
+            response.contentType = "application/json";
+            response.body = body;
+            return;
+        }
+        if (path == "/crypto/hash" && request.method == "POST") {
+            std::map<std::string, exeki::json::Value> fields;
+            std::string parseError;
+            if (!exeki::json::parse_object(request.body, fields, parseError)) {
+                response.status = 400; response.body = "bad request"; return;
+            }
+            std::string algo = FieldString(fields, "algo");
+            std::string data = FieldString(fields, "data_b64");
+            std::string bytes = Base64Decode(data);
+            LPCWSTR prov = nullptr;
+            if (algo == "sha1") prov = BCRYPT_SHA1_ALGORITHM;
+            else if (algo == "sha256") prov = BCRYPT_SHA256_ALGORITHM;
+            else if (algo == "sha384") prov = BCRYPT_SHA384_ALGORITHM;
+            else if (algo == "sha512") prov = BCRYPT_SHA512_ALGORITHM;
+            if (!prov || bytes.size() > 64 * 1024 * 1024) {
+                response.status = 400; response.body = "unsupported hash"; return;
+            }
+            BCRYPT_ALG_HANDLE hAlg = nullptr, hHash = nullptr;
+            DWORD hashLen = 0, outLen = 0;
+            if (BCryptOpenAlgorithmProvider(&hAlg, prov, nullptr, 0) != 0 ||
+                BCryptGetProperty(hAlg, BCRYPT_HASH_LENGTH, (PUCHAR)&hashLen, sizeof(hashLen), &outLen, 0) != 0 ||
+                BCryptCreateHash(hAlg, &hHash, nullptr, 0, nullptr, 0, 0) != 0 ||
+                BCryptHashData(hHash, (PUCHAR)bytes.data(), (ULONG)bytes.size(), 0) != 0) {
+                if (hHash) BCryptDestroyHash(hHash);
+                if (hAlg) BCryptCloseAlgorithmProvider(hAlg, 0);
+                response.status = 500; response.body = "hash failed"; return;
+            }
+            std::vector<unsigned char> digest(hashLen);
+            BCryptFinishHash(hHash, digest.data(), hashLen, 0);
+            BCryptDestroyHash(hHash);
+            BCryptCloseAlgorithmProvider(hAlg, 0);
+            const char* hex = "0123456789abcdef";
+            std::string out;
+            out.reserve(hashLen * 2);
+            for (unsigned char c : digest) { out.push_back(hex[c >> 4]); out.push_back(hex[c & 15]); }
+            response.contentType = "application/json";
+            response.body = "{\"hex\":\"" + out + "\"}";
+            return;
+        }
+        if (path == "/lua/debug" && request.method == "POST") {
+            std::map<std::string, exeki::json::Value> fields;
+            std::string parseError;
+            if (!exeki::json::parse_object(request.body, fields, parseError)) {
+                response.status = 400;
+                response.body = "bad request: " + parseError;
+                return;
+            }
+            std::string body, diag;
+            if (!lua_ || !lua_->ClosureDebugJson(ParseAddressField(fields, "target"),
+                                                 ParseAddressField(fields, "raw"), body, diag)) {
+                response.status = 503;
+                response.body = diag.empty() ? "debug failed" : diag;
                 return;
             }
             response.contentType = "application/json";
