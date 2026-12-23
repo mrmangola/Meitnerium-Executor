@@ -479,7 +479,7 @@ class ExternalExecutor {
             return false;
         }
         lua_ = std::make_unique<exeki::LuaBridge>(process_, layout_);
-        SendHello("ready", "External CoreGui executor ready.");
+        SendHello("ready", "Attached");
         return true;
     }
 
