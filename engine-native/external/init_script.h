@@ -13,7 +13,7 @@ local __initOk, __initErr = pcall(function()
 local HttpService = game:GetService("HttpService")
 local CoreGui = game:GetService("CoreGui")
 local SERVER = "http://127.0.0.1:__PORT__"
-local EXEC_NAME = "Kite"
+local EXEC_NAME = "Meitnerium"
 
 local existing = CoreGui:FindFirstChild(EXEC_NAME)
 if existing then existing:Destroy() end
@@ -24,7 +24,7 @@ container.Name = EXEC_NAME
 container.Parent = CoreGui
 pcall(function() script.Parent = container; script.Name = "_init" end)
 local ready = Instance.new("Folder")
-ready.Name = "KiteInitV2_" .. __initPort
+ready.Name = "MeitneriumInitV2_" .. __initPort
 ready.Parent = container
 
 local basePrint = print
@@ -75,7 +75,7 @@ end
 
 local function SendRequest(options, timeout)
     options.Headers = options.Headers or {}
-    options.Headers["X-Kite-Token"] = __initToken
+    options.Headers["X-Meitnerium-Token"] = __initToken
     local timeoutTime = timeout or 10
     local startTime = realTick()
     local result = nil
@@ -112,7 +112,7 @@ local function postJsonAsync(path, value)
     local ok, body = pcall(HttpService.JSONEncode, HttpService, value)
     if not ok then return false end
     pcall(function()
-        HttpService:RequestInternal({Url = SERVER .. path, Method = "POST", Body = body, Headers = {["Content-Type"] = "application/json", ["X-Kite-Token"] = __initToken}}):Start(function() end)
+        HttpService:RequestInternal({Url = SERVER .. path, Method = "POST", Body = body, Headers = {["Content-Type"] = "application/json", ["X-Meitnerium-Token"] = __initToken}}):Start(function() end)
     end)
     return true
 end
@@ -1362,8 +1362,8 @@ genv.getrenv = function()
     })
     return renv
 end
-genv.identifyexecutor = function() return "Kite", "1.0.0" end
-genv.getexecutorname = function() return "Kite" end
+genv.identifyexecutor = function() return "Meitnerium", "1.0.0" end
+genv.getexecutorname = function() return "Meitnerium" end
 genv.whatexecutor = genv.identifyexecutor
 genv.getexecutorversion = function() return "1.0.0" end
 genv.getversion = function() return "1.0.0" end
@@ -3165,7 +3165,12 @@ genv.isscriptable = function(inst, prop)
     local real = rawReal(inst)
     local sp = scriptableProps[real]
     if sp ~= nil and sp[prop] ~= nil then return sp[prop] == true end
-    if prop == "Name" or prop == "Parent" or prop == "ClassName" then return true end
+    if prop == "Name" or prop == "Parent" or prop == "ClassName" or
+       prop == "Size" or prop == "Position" or prop == "CFrame" or
+       prop == "Color" or prop == "Transparency" or prop == "Anchored" or
+       prop == "CanCollide" or prop == "Visible" or prop == "Text" or
+       prop == "Value" or prop == "Enabled" or prop == "WalkSpeed" or
+       prop == "Health" or prop == "MaxHealth" or prop == "CFrame" then return true end
     return false
 end
 
@@ -3520,7 +3525,7 @@ genv.cleardrawcache = function()
 end
 
 local huiFolder = realInstance.new("Folder")
-huiFolder.Name = "KiteHui"
+huiFolder.Name = "MeitneriumHui"
 
 
 
@@ -4282,7 +4287,7 @@ genv.gethwid = function()
     if tiInternal.hwid then return tiInternal.hwid end
     local id = "0"
     pcall(function() id = tostring(realGame:GetService("Players").LocalPlayer.UserId) end)
-    tiInternal.hwid = "Kite-" .. id .. "-" .. string.sub(simpleHexHash(id .. "|kite-hwid"), 1, 24)
+    tiInternal.hwid = "Meitnerium-" .. id .. "-" .. string.sub(simpleHexHash(id .. "|meitnerium-hwid"), 1, 24)
     return tiInternal.hwid
 end
 local TI_FFLAGS = {
@@ -4477,6 +4482,17 @@ genv.rconsoleerror = tiNoop
 genv.rconsoleclear = tiNoop
 genv.rconsoleinput = function() return "" end
 genv.rconsoledestroy = tiNoop
+-- UNC alias coverage
+genv.getscriptfunction = genv.getscriptclosure
+genv.consolecreate = genv.rconsolecreate
+genv.consoleprint = genv.rconsoleprint
+genv.consoleclear = genv.rconsoleclear
+genv.consoledestroy = genv.rconsoledestroy
+genv.consoleinput = genv.rconsoleinput
+genv.consolesettitle = genv.rconsolesettitle
+genv.rconsolename = genv.rconsolesettitle
+genv.isgameactive = genv.isrbxactive
+genv.dumpstring = genv.getscriptbytecode
 genv.setnamecallmethod = function(method) currentNamecallMethod = method end
 genv.isrbxactive = function() return true end
 genv.keypress = tiNoop; genv.keyrelease = tiNoop; genv.keytap = tiNoop
@@ -4514,6 +4530,54 @@ genv.dofile = function(path)
     return fn()
 end
 
+
+
+local function tiSha1(msg)
+    local M = 4294967296
+    local band, bxor, bor, rshift, lshift = bit32.band, bit32.bxor, bit32.bor, bit32.rshift, bit32.lshift
+    local rotl = bit32.lrotate
+    local bitlen = #msg * 8
+    local pad = '\128' .. string.rep('\0', (56 - (#msg + 1) % 64) % 64)
+    pad = pad .. string.char(math.floor(bitlen / 16777216) % 256, math.floor(bitlen / 65536) % 256,
+                             math.floor(bitlen / 256) % 256, bitlen % 256)
+    local data = msg .. pad
+    local H = {0x67452301, 0xefcdab89, 0x98badcfe, 0x10325476, 0xc3d2e1f0}
+    for off = 1, #data, 64 do
+        local w = {}
+        for i = 0, 15 do
+            local b1,b2,b3,b4 = string.byte(data, off + i*4, off + i*4 + 3)
+            w[i] = ((b1 * 16777216) + (b2 * 65536) + (b3 * 256) + b4) % M
+        end
+        for i = 16, 79 do
+            w[i] = rotl(bxor(bxor(bxor(w[i-3], w[i-8]), w[i-14]), w[i-16]), 1)
+        end
+        local a,b,c,d,e = H[1],H[2],H[3],H[4],H[5]
+        for i = 0, 79 do
+            local f,k
+            if i < 20 then
+                f = bor(band(b, c), band(bxor(b, 0xFFFFFFFF), d)); k = 0x5A827999
+            elseif i < 40 then
+                f = bxor(bxor(b, c), d); k = 0x6ED9EBA1
+            elseif i < 60 then
+                f = bor(band(b, c), band(b, d), band(c, d)); k = 0x8F1BBCDC
+            else
+                f = bxor(bxor(b, c), d); k = 0xCA62C1D6
+            end
+            local temp = (rotl(a, 5) + f + e + k + w[i]) % M
+            e, d, c, b, a = d, c, rotl(b, 30), a, temp
+        end
+        H[1] = (H[1] + a) % M; H[2] = (H[2] + b) % M
+        H[3] = (H[3] + c) % M; H[4] = (H[4] + d) % M
+        H[5] = (H[5] + e) % M
+    end
+    local out = {}
+    for i = 1, 5 do
+        local v = H[i]
+        out[#out+1] = string.char(math.floor(v / 16777216) % 256, math.floor(v / 65536) % 256,
+                                  math.floor(v / 256) % 256, v % 256)
+    end
+    return table.concat(out)
+end
 
 local function tiSha256(msg)
     local K = {
@@ -4754,19 +4818,41 @@ local function tiRandomRaw(n)
     return table.concat(out, "", 1, n)
 end
 local crypt = genv.crypt
+local function tiAesKey(k)
+    k = tostring(k)
+    if #k == 44 or #k == 24 then
+        local ok, decoded = pcall(base64decode, k)
+        if ok and type(decoded) == "string" then return decoded end
+    end
+    if #k ~= 32 then return tiSha256(k) end
+    return k
+end
+local function tiAesIv(v)
+    v = tostring(v)
+    if #v == 24 then
+        local ok, decoded = pcall(base64decode, v)
+        if ok and type(decoded) == "string" then return decoded end
+    end
+    if #v ~= 16 then return string.sub(tiSha256(v), 1, 16) end
+    return v
+end
 crypt.encrypt = function(data, key, iv, mode)
     mode = string.upper(tostring(mode or "CBC"))
     if mode ~= "CBC" then error("unsupported crypt mode: " .. mode, 2) end
-    return aesCbcEncrypt(tostring(data), tostring(key), tostring(iv)), iv
+    iv = iv or crypt.generatebytes(16)
+    return aesCbcEncrypt(tostring(data), tiAesKey(key), tiAesIv(iv)), iv
 end
 crypt.decrypt = function(data, key, iv, mode)
     mode = string.upper(tostring(mode or "CBC"))
     if mode ~= "CBC" then error("unsupported crypt mode: " .. mode, 2) end
-    return aesCbcDecrypt(tostring(data), tostring(key), tostring(iv))
+    return aesCbcDecrypt(tostring(data), tiAesKey(key), tiAesIv(iv))
 end
 crypt.hash = function(data, algo)
     algo = string.lower(tostring(algo or "sha256"))
-    if algo ~= "sha256" then error("unsupported hash: " .. algo, 2) end
+    if algo == "sha1" or algo == "sha-1" then
+        return tiToHex(tiSha1(tostring(data)))
+    end
+    if algo ~= "sha256" and algo ~= "sha-256" then error("unsupported hash: " .. algo, 2) end
     return tiToHex(tiSha256(tostring(data)))
 end
 crypt.hmac = function(key, data, algo)
@@ -5322,7 +5408,7 @@ do
     
     if renv then renv.game = genv.game end
 end
-basePrint("Kite Ready")
+basePrint("Attached")
 
 local running = false
 while task.wait(0.01) do
@@ -5390,7 +5476,7 @@ if not __initOk then
     pcall(function()
         local http = game:GetService("HttpService")
         local body = http:JSONEncode({run_id = "", kind = "output", text = "INITERR: " .. tostring(__initErr)})
-        local req = http:RequestInternal({Url = "http://127.0.0.1:" .. __initPort .. "/output", Method = "POST", Body = body, Headers = {["Content-Type"] = "application/json", ["X-Kite-Token"] = __initToken}})
+        local req = http:RequestInternal({Url = "http://127.0.0.1:" .. __initPort .. "/output", Method = "POST", Body = body, Headers = {["Content-Type"] = "application/json", ["X-Meitnerium-Token"] = __initToken}})
         req:Start(function() end)
     end)
     print("INITERR", __initErr)
