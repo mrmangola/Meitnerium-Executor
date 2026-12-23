@@ -618,9 +618,14 @@ function render(force){
   const code=$('code').value;
   const n = code.split('\n').length;
   const g=$('gutter');
-  if(force || g.dataset.lines !== String(n)){
-    let s=''; for(let i=1;i<=n;i++) s+=i+'\n';
-    g.textContent=s; g.dataset.lines=String(n);
+  if(n > 4000){
+    g.style.display='none';
+  } else {
+    g.style.display='';
+    if(force || g.dataset.lines !== String(n)){
+      let s=''; for(let i=1;i<=n;i++) s+=i+'\n';
+      g.textContent=s; g.dataset.lines=String(n);
+    }
   }
   const big = code.length > 20000;
   if(big && !force){
@@ -634,22 +639,18 @@ function render(force){
 }
 function renderHighlight(code){
   const pre=$('highlight');
-  const key=code.length+':'+code.slice(0,200)+':'+code.slice(-200)+':'+pre.dataset.scroll;
+  const key=code.length+':'+code.slice(0,200)+':'+code.slice(-200);
   if(key===lastHlKey) return;
   lastHlKey=key;
+  // For very large scripts, skip syntax coloring entirely: mirroring plain
+  // text keeps the editor fast and prevents WebView2 from hanging on paste.
   if(code.length > 60000){
-    // Only highlight the visible window of a huge script.
-    const ta=$('code');
-    const lines=code.split('\n');
-    const lh=21, top=Math.max(0, Math.floor(ta.scrollTop/lh)-10);
-    const vis=Math.ceil(ta.clientHeight/lh)+25;
-    const chunk=lines.slice(top,top+vis).join('\n');
-    pre.style.paddingTop=(14+top*lh)+'px';
-    pre.innerHTML='\n'.repeat(top)+highlight(chunk);
-  } else {
     pre.style.paddingTop='';
-    pre.innerHTML=highlight(code);
+    pre.textContent=code;
+    return;
   }
+  pre.style.paddingTop='';
+  pre.innerHTML=highlight(code);
 }
 function syncScroll(){
   const st=$('code').scrollTop;
@@ -863,13 +864,16 @@ let settings = JSON.parse(localStorage.getItem('mSettings') || '{}');
 let autoSave = settings.autoSave !== false;
 function persist(){
   tabs[active].code = $('code').value;
-  try{
-    localStorage.setItem('mTabs', JSON.stringify({tabs:tabs,active:active}));
-    localStorage.setItem('mSettings', JSON.stringify(settings));
-    renderRecent();
-  }catch(e){}
-  if(autoSave){
-    try{ bridge.saveAll(tabs); }catch(e){}
+  const big = tabs.some(t => (t.code||'').length > 50000);
+  if(!big){
+    try{
+      localStorage.setItem('mTabs', JSON.stringify({tabs:tabs,active:active}));
+      localStorage.setItem('mSettings', JSON.stringify(settings));
+      renderRecent();
+    }catch(e){}
+    if(autoSave){
+      try{ bridge.saveAll(tabs); }catch(e){}
+    }
   }
 }
 let saveTimer=null;
