@@ -191,7 +191,7 @@ fn main() {
     else { engine::fill_missing_avatars(); }
 
     // Native Kite engine session (compiled C++ injector + payload), editable source.
-    let native_session: Arc<Mutex<Option<native::NativeSession>>> = Arc::new(Mutex::new(None));
+    let native_session: Arc<Mutex<Option<Arc<native::NativeSession>>>> = Arc::new(Mutex::new(None));
     let native_for_ipc = native_session.clone();
 
     // Engine thread: JSON-lines to the C# shim, responses back to the UI.
@@ -451,16 +451,23 @@ fn main() {
                                     .and_then(|c| c.get("pid").and_then(|v| v.as_u64()))
                                     .unwrap_or(0) as u32
                             };
-                            if target > 0 {
+                            // Ignore duplicate inject clicks on an already attached client.
+                            let existing = native_for_ipc.lock().unwrap().as_ref().map(|s| s.pid).unwrap_or(0);
+                            if existing == target && target > 0 { true }
+                            else if target > 0 {
                                 let px = proxy.clone();
                                 let slot = native_for_ipc.clone();
+                                let tx_for_native = tx.clone();
                                 thread::spawn(move || match native::attach(target) {
                                     Ok(s) => {
-                                        *slot.lock().unwrap() = Some(s);
+                                        *slot.lock().unwrap() = Some(Arc::new(s));
                                         let _ = px.send_event(UserEvent::Host(
                                             serde_json::json!({ "type": "result", "op": "attach", "ok": true }).to_string()));
                                     }
                                     Err(e) => {
+                                        // Native attach failed; fall back to the legacy engine.
+                                        let fb = serde_json::json!({ "op": "attach", "pid": target }).to_string();
+                                        let _ = tx_for_native.send(fb);
                                         let _ = px.send_event(UserEvent::Host(
                                             serde_json::json!({ "type": "log", "text": format!("Attach: {}", e) }).to_string()));
                                     }
@@ -474,13 +481,21 @@ fn main() {
                                 .duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_millis());
                             // Send on a worker thread so a big script never blocks the UI/IPC thread.
                             let px = proxy.clone();
-                            let session = native_for_ipc.clone();
-                            let has_native = session.lock().unwrap().is_some();
-                            if has_native {
+                            // Clone the Arc and drop the mutex immediately so the
+                            // UI thread never waits on a previous execute's pipe I/O.
+                            let session = native_for_ipc.lock().unwrap().clone();
+                            if let Some(s) = session {
                                 thread::spawn(move || {
-                                    let guard = session.lock().unwrap();
-                                    if let Some(s) = guard.as_ref() {
-                                        if let Err(e) = s.execute(&code, &sid) {
+                                    match s.execute(&code, &sid) {
+                                        Ok(()) => {
+                                            let _ = std::fs::write("meitnerium-rust.log",
+                                                format!("{}EXEC OK {} bytes\n",
+                                                    std::fs::read_to_string("meitnerium-rust.log").unwrap_or_default(), code.len()));
+                                        }
+                                        Err(e) => {
+                                            let _ = std::fs::write("meitnerium-rust.log",
+                                                format!("{}EXEC ERR {}\n",
+                                                    std::fs::read_to_string("meitnerium-rust.log").unwrap_or_default(), e));
                                             let _ = px.send_event(UserEvent::Host(
                                                 serde_json::json!({ "type": "log", "text": format!("Execute: {}", e) }).to_string()));
                                         }
