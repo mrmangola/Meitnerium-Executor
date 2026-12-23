@@ -276,6 +276,7 @@ target_link_libraries(exeki-external PRIVATE
   exeki-luau-common
   ws2_32
   winhttp
+  bcrypt
 )
 target_compile_features(exeki-external PRIVATE cxx_std_20)
 target_compile_definitions(exeki-external PRIVATE
