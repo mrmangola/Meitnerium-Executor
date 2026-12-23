@@ -1,5 +1,5 @@
 use serde_json::{json, Value};
-use std::io::{BufRead, BufReader, Write};
+use std::io::Write;
 use std::os::windows::process::CommandExt;
 use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex};
@@ -108,40 +108,80 @@ pub fn attach(pid: u32) -> Result<NativeSession, String> {
     let px = super::HOST_PROXY.lock().unwrap().clone();
     let h_for_thread = handle.clone();
     thread::spawn(move || {
-        for _ in 0..60 {
-            let f = std::fs::OpenOptions::new().read(true).write(true).open(&pipe_full);
-            if let Ok(file) = f {
-                use std::os::windows::io::{FromRawHandle, IntoRawHandle};
-                let raw = file.into_raw_handle() as isize;
+        extern "system" {
+            fn CreateFileW(name: *const u16, access: u32, share: u32, sec: *const std::ffi::c_void,
+                           disp: u32, flags: u32, tmpl: isize) -> isize;
+        }
+        let wide: Vec<u16> = pipe_full.encode_utf16().chain(std::iter::once(0)).collect();
+        let mut logged = false;
+        for _ in 0..120 {
+            let raw = unsafe {
+                CreateFileW(wide.as_ptr(),
+                    0xC000_0000, // GENERIC_READ | GENERIC_WRITE
+                    0,           // no sharing (matches Kite)
+                    std::ptr::null(), 3 /* OPEN_EXISTING */,
+                    0x4000_0000, // FILE_FLAG_OVERLAPPED
+                    0)
+            };
+            if raw == -1 && !logged {
+                logged = true;
+                let e = std::io::Error::last_os_error();
+                let _ = std::fs::write("meitnerium-rust.log",
+                    format!("{}PIPE OPEN ERR {} ({} -> {})\n",
+                        std::fs::read_to_string("meitnerium-rust.log").unwrap_or_default(), e,
+                        pipe_short, pipe_full));
+            }
+            if raw == -1 {
+                extern "system" { fn WaitNamedPipeW(name: *const u16, ms: u32) -> i32; }
+                unsafe { WaitNamedPipeW(wide.as_ptr(), 500); }
+            }
+            if raw != -1 && raw != 0 {
                 *h_for_thread.lock().unwrap() = Some(raw);
-                let mut reader = BufReader::new(unsafe {
-                    std::fs::File::from_raw_handle(raw as *mut std::ffi::c_void)
-                });
+                extern "system" {
+                    fn ReadFile(h: isize, buf: *mut u8, len: u32, out: *mut u32, ov: *mut std::ffi::c_void) -> i32;
+                    fn GetOverlappedResult(h: isize, ov: *mut std::ffi::c_void, written: *mut u32, wait: i32) -> i32;
+                    fn CreateEventW(a: *const std::ffi::c_void, m: i32, i: i32, n: *const u16) -> isize;
+                    fn CloseHandle(h: isize) -> i32;
+                }
+                #[repr(C)]
+                struct Ov { internal: usize, internal_high: usize, offset: u32, offset_high: u32, h_event: isize }
+                let ev = unsafe { CreateEventW(std::ptr::null(), 1, 0, std::ptr::null()) };
+                let mut ov = Ov { internal: 0, internal_high: 0, offset: 0, offset_high: 0, h_event: ev };
+                let mut buf = [0u8; 8192];
+                let mut pending = String::new();
                 let mut last = String::new();
                 loop {
-                    let mut line = String::new();
-                    match reader.read_line(&mut line) {
-                        Ok(0) | Err(_) => break,
-                        Ok(_) => {
-                            let text = line.trim();
-                            if text == last { continue; }
-                            last = text.to_string();
-                            let msg = serde_json::from_str::<Value>(text).ok()
-                                .and_then(|v| v.get("text").and_then(|t| t.as_str()).map(|s| s.to_string()))
-                                .unwrap_or_default();
-                            // Only surface clean attach status; hide internal init noise.
-                            if msg.is_empty() || msg.starts_with("PlayerList") ||
-                               msg.starts_with("reuse") || msg.starts_with("Game changed") {
-                                continue;
-                            }
-                            if let Some(p) = &px {
-                                let _ = p.send_event(super::UserEvent::Host(format!(
-                                    "{{\"type\":\"log\",\"text\":{}}}",
-                                    serde_json::to_string(&msg).unwrap_or_default())));
-                            }
+                    let mut n = 0u32;
+                    let ok = unsafe { ReadFile(raw, buf.as_mut_ptr(), buf.len() as u32, &mut n, &mut ov as *mut _ as *mut std::ffi::c_void) };
+                    if ok == 0 {
+                        let err = std::io::Error::last_os_error().raw_os_error().unwrap_or(0);
+                        if err != 997 { break; }
+                        let mut done = 0u32;
+                        if unsafe { GetOverlappedResult(raw, &mut ov as *mut _ as *mut std::ffi::c_void, &mut done, 1) } == 0 { break; }
+                        n = done;
+                    }
+                    if n == 0 { break; }
+                    pending.push_str(&String::from_utf8_lossy(&buf[..n as usize]));
+                    while let Some(pos) = pending.find('\n') {
+                        let line: String = pending.drain(..=pos).collect();
+                        let text = line.trim();
+                        if text == last || text.is_empty() { continue; }
+                        last = text.to_string();
+                        let msg = serde_json::from_str::<Value>(text).ok()
+                            .and_then(|v| v.get("text").and_then(|t| t.as_str()).map(|s| s.to_string()))
+                            .unwrap_or_default();
+                        if msg.is_empty() || msg.starts_with("PlayerList") ||
+                           msg.starts_with("reuse") || msg.starts_with("Game changed") {
+                            continue;
+                        }
+                        if let Some(p) = &px {
+                            let _ = p.send_event(super::UserEvent::Host(format!(
+                                "{{\"type\":\"log\",\"text\":{}}}",
+                                serde_json::to_string(&msg).unwrap_or_default())));
                         }
                     }
                 }
+                unsafe { CloseHandle(ev); }
                 *h_for_thread.lock().unwrap() = None;
                 return;
             }
@@ -162,8 +202,13 @@ impl NativeSession {
             .replace('\r', "\\r")
             .replace('\t', "\\t");
         let line = format!("{{\"command\":\"execute\",\"run_id\":\"{}\",\"source\":\"{}\"}}\n", run_id, escaped);
-        let guard = self.handle.lock().unwrap();
-        let h = guard.ok_or_else(|| "pipe not connected yet".to_string())?;
+        // Wait briefly for the background reader to establish the pipe handle.
+        let mut h = { self.handle.lock().unwrap().ok_or_else(|| "pipe not connected yet".to_string())? };
+        for _ in 0..50 {
+            if self.handle.lock().unwrap().is_some() { break; }
+            thread::sleep(std::time::Duration::from_millis(100));
+        }
+        h = self.handle.lock().unwrap().ok_or_else(|| "pipe not connected yet".to_string())?;
         // Overlapped write with a 3s timeout: a stalled client can never
         // freeze the executor even with a huge script.
         #[repr(C)]
