@@ -2907,4 +2907,113 @@ bool LuaBridge::FillGc(const std::string& token, uint64_t capacity, bool include
     return true;
 }
 
+bool LuaBridge::ClosureDebugJson(uint64_t targetEnc, uint64_t rawTarget, std::string& body, std::string& diag) {
+    if (!state_) { if (!Locate(diag)) return false; }
+    uint64_t closure = 0;
+    if (rawTarget) closure = rawTarget;
+    else if (!DecodeHostPointer(targetEnc, closure, diag)) return false;
+    uint8_t hdr[8] = {};
+    if (!Read(closure, hdr, sizeof(hdr)) || hdr[0] != 7 || hdr[5] != 0) {
+        diag = "target is not a Lua closure";
+        return false;
+    }
+    uint64_t proto = 0;
+    if (!Read(closure + 0x18, &proto, sizeof(proto)) || !PlausiblePointer(proto, layout_.base)) {
+        diag = "cannot read closure proto";
+        return false;
+    }
+    uint8_t ph[0xC0] = {};
+    if (!ReadProtoHeader(0, proto, ph)) {
+        diag = "cannot read proto header";
+        return false;
+    }
+    auto& caches = ThreadGcCache();
+    auto cit = caches.find(global_);
+    GcCache emptyCache;
+    auto& cache = cit != caches.end() ? cit->second : emptyCache;
+    auto jsonEscape = [](const std::string& in) {
+        std::string out;
+        for (unsigned char c : in) {
+            if (c == '"' || c == '\\') { out.push_back('\\'); out.push_back((char)c); }
+            else if (c < 0x20) { char buf[8]; std::snprintf(buf, sizeof(buf), "\\u%04x", c); out += buf; }
+            else out.push_back((char)c);
+        }
+        return out;
+    };
+    auto emitValue = [&](const uint8_t* tv, std::string& out) {
+        int tt = 0;
+        std::memcpy(&tt, tv + 0x0c, 4);
+        if (tt == 3) {
+            double d = 0;
+            std::memcpy(&d, tv, 8);
+            if (d != d) out += "null";
+            else { char buf[64]; std::snprintf(buf, sizeof(buf), "%.17g", d); out += buf; }
+        } else if (tt == 1) {
+            int b = 0; std::memcpy(&b, tv, 4);
+            out += b ? "true" : "false";
+        } else if (tt == 5) {
+            uint64_t ptr = 0; std::memcpy(&ptr, tv, 8);
+            std::string text;
+            if (PlausiblePointer(ptr, layout_.base) && LookupCachedString(cache, ptr, text)) {
+                out += "\"" + jsonEscape(text) + "\"";
+            } else out += "null";
+        } else {
+            out += "null";
+        }
+    };
+
+    body = "{";
+    uint64_t kAddr = 0;
+    int sizek = 0;
+    std::memcpy(&kAddr, ph + 0x48, sizeof(kAddr));
+    std::memcpy(&sizek, ph + 0xA4, 4);
+    body += "\"constants\":[";
+    if (sizek > 0 && sizek <= 100000 && PlausiblePointer(kAddr, layout_.base)) {
+        std::vector<uint8_t> kbuf(static_cast<size_t>(sizek) * 16);
+        if (Read(kAddr, kbuf.data(), kbuf.size())) {
+            for (int i = 0; i < sizek; ++i) {
+                if (i) body += ',';
+                emitValue(kbuf.data() + static_cast<size_t>(i) * 16, body);
+            }
+        }
+    }
+    body += "],\"upvalues\":[";
+    uint8_t nup = hdr[6];
+    if (nup > 64) nup = 0;
+    if (nup) {
+        std::vector<uint8_t> ubuf(static_cast<size_t>(nup) * 16);
+        if (Read(closure + 0x20, ubuf.data(), ubuf.size())) {
+            for (int i = 0; i < nup; ++i) {
+                if (i) body += ',';
+                const uint8_t* tv = ubuf.data() + static_cast<size_t>(i) * 16;
+                int utt = 0;
+                std::memcpy(&utt, tv + 0x0c, 4);
+                if (utt == 15) {
+                    uint64_t upv = 0, vptr = 0;
+                    std::memcpy(&upv, tv, 8);
+                    uint8_t val[16] = {};
+                    if (PlausiblePointer(upv, layout_.base) && Read(upv + 0x8, &vptr, 8) &&
+                        PlausiblePointer(vptr, layout_.base) && Read(vptr, val, 16)) {
+                        emitValue(val, body);
+                    } else body += "null";
+                } else emitValue(tv, body);
+            }
+        }
+    }
+    body += "],";
+    // decode XOR-encoded debugname/source (Roblox patched Luau)
+    uint64_t dbgEnc = 0, srcEnc = 0;
+    std::memcpy(&dbgEnc, ph + 0x40, sizeof(dbgEnc));
+    std::memcpy(&srcEnc, ph + 0x68, sizeof(srcEnc));
+    uint64_t dbgAddr = (proto + 0x40) + dbgEnc;
+    uint64_t srcAddr = (proto + 0x68) ^ srcEnc;
+    std::string nm, src;
+    if (PlausiblePointer(dbgAddr, layout_.base)) LookupCachedString(cache, dbgAddr, nm);
+    if (PlausiblePointer(srcAddr, layout_.base)) LookupCachedString(cache, srcAddr, src);
+    int32_t linedefined = 0;
+    std::memcpy(&linedefined, ph + 0xA0, 4);
+    body += "\"name\":\"" + jsonEscape(nm) + "\",\"source\":\"" + jsonEscape(src) +
+            "\",\"linedefined\":" + std::to_string(linedefined) + "}";
+    return true;
+}
 }  
