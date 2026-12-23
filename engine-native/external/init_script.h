@@ -3805,6 +3805,23 @@ local function tiDebugMeta(f, kind)
         pcall(function() nm = oldDebugInfo(f, "n") end)
     end
     meta = {constants = {}, upvalues = {}, upvalueCount = 0, source = src, line = line, name = nm, uncProbed = true}
+    -- Query the native VM bridge for real proto constants and upvalues.
+    pcall(function()
+        local body = {target = tiPtrHex(f) or "0x0"}
+        local raw = tiForeignRaw(f)
+        if raw then body.raw = "0x" .. tostring(raw) end
+        local r = postJson("/lua/debug", body, 5)
+        if r and r.StatusCode == 200 and type(r.Body) == "string" then
+            local ok, dec = pcall(function() return HttpService:JSONDecode(r.Body) end)
+            if ok and type(dec) == "table" then
+                if type(dec.constants) == "table" then meta.constants = dec.constants end
+                if type(dec.upvalues) == "table" then meta.upvalues = dec.upvalues; meta.upvalueCount = #dec.upvalues end
+                if type(dec.name) == "string" then meta.name = dec.name end
+                if type(dec.source) == "string" then meta.source = dec.source end
+                if type(dec.linedefined) == "number" then meta.line = dec.linedefined end
+            end
+        end
+    end)
     fakeFuncMeta[f] = meta
     return meta
 end
@@ -4860,11 +4877,15 @@ crypt.decrypt = function(data, key, iv, mode)
 end
 crypt.hash = function(data, algo)
     algo = string.lower(tostring(algo or "sha256"))
-    if algo == "sha1" or algo == "sha-1" then
-        return tiToHex(tiSha1(tostring(data)))
+    local norm = string.gsub(algo, "-", "")
+    local s = tostring(data)
+    local ok, r = pcall(postJson, "/crypto/hash", {algo = norm, data_b64 = base64encode(s)}, 5)
+    if ok and r and r.StatusCode == 200 and type(r.Body) == "string" then
+        local okd, dec = pcall(function() return HttpService:JSONDecode(r.Body) end)
+        if okd and type(dec) == "table" and type(dec.hex) == "string" then return dec.hex end
     end
-    if algo ~= "sha256" and algo ~= "sha-256" then error("unsupported hash: " .. algo, 2) end
-    return tiToHex(tiSha256(tostring(data)))
+    if norm == "sha1" then return tiToHex(tiSha1(s)) end
+    return tiToHex(tiSha256(s))
 end
 crypt.hmac = function(key, data, algo)
     algo = string.lower(tostring(algo or "sha256"))
