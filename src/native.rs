@@ -126,10 +126,15 @@ pub fn attach(pid: u32) -> Result<NativeSession, String> {
                             let text = line.trim();
                             if text == last { continue; }
                             last = text.to_string();
+                            let msg = serde_json::from_str::<Value>(text).ok()
+                                .and_then(|v| v.get("text").and_then(|t| t.as_str()).map(|s| s.to_string()))
+                                .unwrap_or_default();
+                            // Only surface clean attach status; hide internal init noise.
+                            if msg.is_empty() || msg.starts_with("PlayerList") ||
+                               msg.starts_with("reuse") || msg.starts_with("Game changed") {
+                                continue;
+                            }
                             if let Some(p) = &px {
-                                let msg = serde_json::from_str::<Value>(text).ok()
-                                    .and_then(|v| v.get("text").and_then(|t| t.as_str()).map(|s| s.to_string()))
-                                    .unwrap_or_else(|| text.to_string());
                                 let _ = p.send_event(super::UserEvent::Host(format!(
                                     "{{\"type\":\"log\",\"text\":{}}}",
                                     serde_json::to_string(&msg).unwrap_or_default())));
