@@ -387,7 +387,15 @@ class WsManager {
             error = "upgrade option failed";
             return 0;
         }
-        BOOL ok = WinHttpSendRequest(request, WINHTTP_NO_ADDITIONAL_HEADERS, 0, nullptr, 0, 0, 0);
+        // Standard WebSocket handshake headers (WinHTTP's UPGRADE_TO_WEB_SOCKET
+        // alone does not add Sec-WebSocket-Key/Version for all servers).
+        unsigned char keyBytes[16] = {};
+        for (auto& b : keyBytes) b = static_cast<unsigned char>(std::rand() & 0xff);
+        std::string keyB64 = Base64Encode(std::string(keyBytes, keyBytes + sizeof(keyBytes)));
+        std::wstring headers = L"Upgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: " +
+                               Wide(keyB64) + L"\r\n";
+        BOOL ok = WinHttpSendRequest(request, headers.c_str(), static_cast<DWORD>(headers.size()),
+                                     nullptr, 0, 0, 0);
         if (ok) ok = WinHttpReceiveResponse(request, nullptr);
         if (!ok) {
             WinHttpCloseHandle(request);
