@@ -4546,19 +4546,19 @@ local function tiSha1(msg)
         local w = {}
         for i = 0, 15 do
             local b1,b2,b3,b4 = string.byte(data, off + i*4, off + i*4 + 3)
-            w[i] = ((b1 * 16777216) + (b2 * 65536) + (b3 * 256) + b4) % M
+            w[i+1] = ((b1 * 16777216) + (b2 * 65536) + (b3 * 256) + b4) % M
         end
-        for i = 16, 79 do
+        for i = 17, 80 do
             w[i] = rotl(bxor(bxor(bxor(w[i-3], w[i-8]), w[i-14]), w[i-16]), 1)
         end
         local a,b,c,d,e = H[1],H[2],H[3],H[4],H[5]
-        for i = 0, 79 do
+        for i = 1, 80 do
             local f,k
-            if i < 20 then
+            if i <= 20 then
                 f = bor(band(b, c), band(bxor(b, 0xFFFFFFFF), d)); k = 0x5A827999
-            elseif i < 40 then
+            elseif i <= 40 then
                 f = bxor(bxor(b, c), d); k = 0x6ED9EBA1
-            elseif i < 60 then
+            elseif i <= 60 then
                 f = bor(band(b, c), band(b, d), band(c, d)); k = 0x8F1BBCDC
             else
                 f = bxor(bxor(b, c), d); k = 0xCA62C1D6
