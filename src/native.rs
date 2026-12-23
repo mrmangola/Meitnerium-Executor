@@ -153,6 +153,9 @@ pub fn attach(pid: u32) -> Result<NativeSession, String> {
 
 impl NativeSession {
     pub fn execute(&self, code: &str, run_id: &str) -> Result<(), String> {
+        if code.len() > 8 * 1024 * 1024 {
+            return Err("script too large (max 8 MB)".into());
+        }
         let escaped = code.replace('\\', "\\\\")
             .replace('"', "\\\"")
             .replace('\n', "\\n")
@@ -161,9 +164,40 @@ impl NativeSession {
         let line = format!("{{\"command\":\"execute\",\"run_id\":\"{}\",\"source\":\"{}\"}}\n", run_id, escaped);
         let guard = self.handle.lock().unwrap();
         let h = guard.ok_or_else(|| "pipe not connected yet".to_string())?;
+        // Overlapped write with a 3s timeout: a stalled client can never
+        // freeze the executor even with a huge script.
+        #[repr(C)]
+        struct Overlapped { internal: usize, internal_high: usize, offset: u32, offset_high: u32, h_event: isize }
+        extern "system" {
+            fn CreateEventW(attr: *const std::ffi::c_void, manual: i32, initial: i32, name: *const u16) -> isize;
+            fn GetOverlappedResult(h: isize, ov: *mut Overlapped, written: *mut u32, wait: i32) -> i32;
+            fn CancelIoEx(h: isize, ov: *mut Overlapped) -> i32;
+            fn CloseHandle(h: isize) -> i32;
+            fn WaitForSingleObject(h: isize, ms: u32) -> u32;
+        }
+        let event = unsafe { CreateEventW(std::ptr::null(), 1, 0, std::ptr::null()) };
+        if event == 0 { return Err("CreateEventW failed".into()); }
+        let mut ov = Overlapped { internal: 0, internal_high: 0, offset: 0, offset_high: 0, h_event: event };
         let mut done = 0u32;
-        let ok = unsafe { WriteFile(h, line.as_ptr(), line.len() as u32, &mut done, std::ptr::null_mut()) };
-        if ok == 0 { return Err(format!("pipe write failed (error {})", std::io::Error::last_os_error())); }
-        Ok(())
+        let ok = unsafe { WriteFile(h, line.as_ptr(), line.len() as u32, &mut done, &mut ov as *mut _ as *mut std::ffi::c_void) };
+        let mut result = Ok(());
+        if ok == 0 {
+            let err = std::io::Error::last_os_error().raw_os_error().unwrap_or(0);
+            if err == 997 { // ERROR_IO_PENDING
+                if unsafe { WaitForSingleObject(event, 3000) } == 0 {
+                    let mut n = 0u32;
+                    if unsafe { GetOverlappedResult(h, &mut ov, &mut n, 0) } == 0 {
+                        result = Err(format!("pipe write failed ({})", std::io::Error::last_os_error()));
+                    }
+                } else {
+                    unsafe { CancelIoEx(h, &mut ov); }
+                    result = Err("pipe write timed out".into());
+                }
+            } else {
+                result = Err(format!("pipe write failed ({})", err));
+            }
+        }
+        unsafe { CloseHandle(event); }
+        result
     }
 }
