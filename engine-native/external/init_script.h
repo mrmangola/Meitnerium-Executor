@@ -3888,14 +3888,12 @@ end
 genv.debug.getupvalue = function(f, idx)
     if type(f) ~= "function" then error("invalid level", 2) end
     if type(idx) ~= "number" or idx < 1 or idx % 1 ~= 0 then return nil end
-    if fakeFuncMeta[f] then return tiOldGetUpvalue(f, idx) end
     if tiIsInternalClosure(f) then return nil end
     local meta = tiDebugMeta(f, "upvalues")
     return meta.upvalues[idx]
 end
 genv.debug.getupvalues = function(f)
     if type(f) ~= "function" then error("invalid level", 2) end
-    if fakeFuncMeta[f] then return tiOldGetUpvalues(f) end
     if tiIsInternalClosure(f) then return {} end
     local meta = tiDebugMeta(f, "upvalues")
     local out = {}
