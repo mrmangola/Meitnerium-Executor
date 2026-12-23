@@ -361,14 +361,18 @@ class WsManager {
         comp.dwStructSize = sizeof(comp);
         wchar_t host[256] = {};
         wchar_t pathBuf[4096] = {};
+        wchar_t extraBuf[4096] = {};
         comp.lpszHostName = host;
         comp.dwHostNameLength = static_cast<DWORD>(std::size(host));
         comp.lpszUrlPath = pathBuf;
         comp.dwUrlPathLength = static_cast<DWORD>(std::size(pathBuf));
+        comp.lpszExtraInfo = extraBuf;
+        comp.dwExtraInfoLength = static_cast<DWORD>(std::size(extraBuf));
         if (!WinHttpCrackUrl(wideUrl.c_str(), static_cast<DWORD>(wideUrl.size()), 0, &comp)) {
             error = "url parse failed"; return 0;
         }
-        std::wstring path = pathBuf[0] ? std::wstring(pathBuf) : std::wstring(L"/");
+        std::wstring path = (pathBuf[0] ? std::wstring(pathBuf) : std::wstring(L"/")) +
+                            (extraBuf[0] ? std::wstring(extraBuf) : std::wstring());
         auto c = std::make_shared<Conn>();
         c->session = WinHttpOpen(L"Meitnerium/1.0", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
                                  WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
@@ -392,7 +396,7 @@ class WsManager {
         unsigned char keyBytes[16] = {};
         for (auto& b : keyBytes) b = static_cast<unsigned char>(std::rand() & 0xff);
         std::string keyB64 = Base64Encode(std::string(keyBytes, keyBytes + sizeof(keyBytes)));
-        std::wstring headers = L"Upgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: " +
+        std::wstring headers = L"Sec-WebSocket-Version: 13\r\nSec-WebSocket-Key: " +
                                Wide(keyB64) + L"\r\n";
         BOOL ok = WinHttpSendRequest(request, headers.c_str(), static_cast<DWORD>(headers.size()),
                                      nullptr, 0, 0, 0);
