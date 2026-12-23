@@ -61,6 +61,9 @@ class LuaBridge {
     bool FilterTablesJson(const std::string& keysSpec, const std::string& valsSpec, const std::string& kvSpec, uint64_t metatablePtr, const std::string& mtToken, const std::string& token, uint64_t capacity, std::string& body, std::string& diag);
     bool ForeignNamesText(std::string& body, std::string& diag);
     bool FindClosureJson(uint64_t childPtr, const std::string& token, uint64_t capacity, std::string& body, std::string& diag);
+    // Read real closure constants/upvalues for UNC debug APIs.
+    bool ClosureDebugJson(uint64_t targetEnc, uint64_t rawTarget, std::string& body, std::string& diag);
+
     bool HookClosureJson(const std::string& action, uint64_t targetEnc, uint64_t rawTarget, uint64_t envEnc, uint64_t dispatcherEnc, std::string& body, std::string& diag);
     bool FunctionHashJson(uint64_t targetEnc, uint64_t rawPtr, std::string& body, std::string& diag);
     bool StackReadJson(uint64_t threadEnc, int level, uint64_t poolEnc, std::string& body, std::string& diag);
