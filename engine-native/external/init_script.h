@@ -2876,8 +2876,10 @@ genv.getscripts = function()
             local d = desc[i]
             local okc, cls = pcall(function() return d.ClassName end)
             if okc and (cls == "Script" or cls == "LocalScript" or cls == "ModuleScript") and not isCore(d) then
-                local okp, p = pcall(wrapValue, d)
-                if okp and p ~= nil and not seen[p] then seen[p] = true; out[#out + 1] = p end
+                if not seen[d] then
+                    seen[d] = true
+                    out[#out + 1] = d
+                end
             end
         end
     end
