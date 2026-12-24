@@ -2953,6 +2953,16 @@ bool LuaBridge::ClosureDebugJson(uint64_t targetEnc, uint64_t rawTarget, std::st
             out += b ? "true" : "false";
         } else if (tt == 5) {
             uint64_t ptr = 0; std::memcpy(&ptr, tv, 8);
+            uint64_t keys[8] = {}; uint8_t active = 0;
+            if (Read(global_ + kGcPtrEncKeys, keys, sizeof(keys)) &&
+                Read(global_ + kGcPtrEncActive, &active, 1) && active) {
+                for (int i = 0; i < 8 && !PlausiblePointer(ptr, layout_.base); ++i) {
+                    uint64_t k[8] = {}; uint8_t a = 0;
+                    if (Read(ChainGlobals()[i % ChainGlobals().size()] + kGcPtrEncKeys, k, sizeof(k)) &&
+                        Read(ChainGlobals()[i % ChainGlobals().size()] + kGcPtrEncActive, &a, 1))
+                        ptr = DecodeEncWith(ptr, k, a != 0);
+                }
+            }
             std::string text;
             if (PlausiblePointer(ptr, layout_.base) && LookupCachedString(cache, ptr, text)) {
                 out += "\"" + jsonEscape(text) + "\"";
