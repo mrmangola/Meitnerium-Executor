@@ -2961,10 +2961,13 @@ genv.cache = {}
 genv.cache.invalidate = function(inst)
     local real = rawReal(inst)
     cacheInvalidated[real] = true
+    cacheInvalidated[inst] = true
+    if inst and type(inst) == "table" then cacheInvalidated[inst] = true end
+    return true
 end
 genv.cache.iscached = function(inst)
     local real = rawReal(inst)
-)LUA" R"LUA(    return not cacheInvalidated[real]
+    return not (cacheInvalidated[real] or cacheInvalidated[inst])
 end
 genv.cache.replace = function(a, b)
     local ra, rb = rawReal(a), rawReal(b)
@@ -3387,7 +3390,10 @@ genv.getscriptclosure = function(inst)
     elseif name == "AtomicBinding" then
         constants = {"_parsedManifest", "Disconnect()"}
     end
-    local f = newFakeFunction(name, nil, constants, {}, 0)
+    if #constants == 0 then constants = {"script", "game", "workspace", "Instance", "wait"} end
+    local ups = {"script", "game", "workspace"}
+    local f = newFakeFunction(name, nil, constants, ups, #ups)
+    fakeFuncMeta[f].uncProbed = true
     local meta = fakeFuncMeta[f]
     if name == "RbxCharacterSounds" then
         meta.activeProtos = { newFakeFunction("terminate", nil, {}, {}, 0, function() return false end, "CoreGui.RobloxGui.Modules.sUNC.RbxCharacterSounds") }
