@@ -1631,6 +1631,22 @@ genv.debug.getinfo = function(f, what)
     end
     local meta = fakeFuncMeta[f]
     local nups = meta and meta.upvalueCount or 2
+    local nmField = meta and meta.name or nil
+    if nmField == nil then
+        pcall(function()
+            local h = string.match(tostring(f), "0x(%x+)")
+            local body = {target = h and ("0x" .. h) or "0x0"}
+            local raw = tiLookupForeign(f) and tiForeignRaw(f)
+            if raw then body.raw = "0x" .. tostring(raw) end
+            local r = postJson("/lua/debug", body, 5)
+            if r and r.StatusCode == 200 and type(r.Body) == "string" then
+                local okd, d = pcall(function() return HttpService:JSONDecode(r.Body) end)
+                if okd and type(d) == "table" and type(d.name) == "string" and d.name ~= "" then
+                    nmField = d.name
+                end
+            end
+        end)
+    end
     return {
         source = src,
         short_src = src,
@@ -1640,7 +1656,7 @@ genv.debug.getinfo = function(f, what)
         nups = nups,
         numparams = arity,
         is_vararg = isVararg and 1 or 0,
-        name = meta and meta.name or nil,
+        name = nmField,
     }
 end
 
