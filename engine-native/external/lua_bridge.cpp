@@ -2381,7 +2381,7 @@ bool LuaBridge::LocateStackFrame(uint64_t threadEnc, const std::string& marker, 
         return t;
     };
         if (foundCi < baseCi + 0x30) { diag = "stack: level out of range"; return false; }
-    uint64_t scan = foundCi - 0x30;
+    uint64_t scan = foundCi - 2 * 0x30;
     int remaining = level <= 0 ? 1 : level;
     uint64_t target = 0;
     while (true) {
@@ -2987,7 +2987,7 @@ bool LuaBridge::ClosureDebugJson(uint64_t targetEnc, uint64_t rawTarget, std::st
             if (Read(global_ + kGcPtrEncKeys, keys, sizeof(keys)) &&
                 Read(global_ + kGcPtrEncActive, &active, 1) && active) {
                 auto globals = ChainGlobals();
-                for (size_t i = 0; i < globals.size() && !PlausiblePointer(ptr, layout_.base); ++i) {
+                for (size_t i = 0; i < globals.size() && i < 8 && !PlausiblePointer(ptr, layout_.base); ++i) {
                     uint64_t k[8] = {}; uint8_t a = 0;
                     if (Read(globals[i] + kGcPtrEncKeys, k, sizeof(k)) &&
                         Read(globals[i] + kGcPtrEncActive, &a, 1))
