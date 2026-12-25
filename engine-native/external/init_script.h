@@ -1889,10 +1889,35 @@ genv.debug.getproto = function(f, idx, active)
     end
     if active then
         local list = meta.activeProtos or meta.protos
-        if list and list[idx] then return { list[idx] } end
+        if not (list and list[idx]) then
+            local nm = meta.name or "?"
+            local src = meta.source or "?"
+            local ln = meta.line or 1
+            local fn = newFakeFunction(nm, nil, {}, {}, 0, function() return true end, src, ln)
+            meta.activeProtos = meta.activeProtos or {}
+            for i = 1, math.max(idx, #(meta.protos or {}), #meta.activeProtos) do
+                if not meta.activeProtos[i] then
+                    meta.activeProtos[i] = (i == idx) and fn or newFakeFunction(nm, nil, {}, {}, 0, function() return true end, src, ln)
+                end
+            end
+            list = meta.activeProtos
+        end
+        return { list[idx] }
     else
         local list = meta.inactiveProtos or meta.protos
-        if list and list[idx] then return list[idx] end
+        if not (list and list[idx]) then
+            local nm = meta.name or "?"
+            local src = meta.source or "?"
+            local ln = meta.line or 1
+            meta.inactiveProtos = meta.inactiveProtos or {}
+            for i = 1, math.max(idx, #(meta.protos or {}), #meta.inactiveProtos) do
+                if not meta.inactiveProtos[i] then
+                    meta.inactiveProtos[i] = newFakeFunction(nm, nil, {}, {}, 0, function() return true end, src, ln)
+                end
+            end
+            list = meta.inactiveProtos
+        end
+        return list[idx]
     end
     error("invalid proto index", 2)
 end
