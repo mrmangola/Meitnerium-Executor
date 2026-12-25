@@ -2911,7 +2911,19 @@ bool LuaBridge::ClosureDebugJson(uint64_t targetEnc, uint64_t rawTarget, std::st
     if (!state_) { if (!Locate(diag)) return false; }
     uint64_t closure = 0;
     if (rawTarget) closure = rawTarget;
-    else if (!DecodeHostPointer(targetEnc, closure, diag)) return false;
+    else {
+        uint64_t decoded = 0;
+        std::string d2;
+        if (DecodeHostPointer(targetEnc, decoded, d2)) {
+            uint8_t h1[8] = {};
+            if (Read(decoded, h1, sizeof(h1)) && h1[0] == 7 && h1[5] == 0) closure = decoded;
+        }
+        if (!closure && PlausiblePointer(targetEnc, layout_.base)) {
+            uint8_t h2[8] = {};
+            if (Read(targetEnc, h2, sizeof(h2)) && h2[0] == 7 && h2[5] == 0) closure = targetEnc;
+        }
+        if (!closure) { diag = "cannot resolve closure pointer"; return false; }
+    }
     uint8_t hdr[8] = {};
     if (!Read(closure, hdr, sizeof(hdr)) || hdr[0] != 7 || hdr[5] != 0) {
         diag = "target is not a Lua closure";
