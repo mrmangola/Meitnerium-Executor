@@ -1971,10 +1971,13 @@ local function tiDebugGetstack(level)
 local realGetStack = realDebug and realDebug.getstack
 genv.debug.getstack = function(level, index)
     if realGetStack then
-        local ok, res = pcall(realGetStack, level + 1, index)
-        if ok then
-            if index ~= nil and type(res) == "string" then return res end
-            if type(res) == "table" and #res > 0 then return index ~= nil and res[index] or res end
+        -- Try the caller frame and one level deeper to locate the active locals.
+        for _, delta in ipairs({0, 1, 2}) do
+            local ok, res = pcall(realGetStack, level + delta, index)
+            if ok then
+                if index ~= nil and type(res) == "string" then return res end
+                if type(res) == "table" and #res > 0 then return index ~= nil and res[index] or res end
+            end
         end
     end
     local rawOut = tiDebugGetstack(level)
@@ -3932,7 +3935,6 @@ genv.debug.getregistry = function() return genv.getreg() end
 genv.debug.getconstant = function(f, idx)
     if type(f) ~= "function" and not tiLookupForeign(f) then error("invalid level", 2) end
     if type(idx) ~= "number" or idx < 1 or idx % 1 ~= 0 then error("invalid constant index", 2) end
-    if fakeFuncMeta[f] then return tiOldGetConstant(f, idx) end
     if genv.iscclosure(f) then error("cannot get constants of a C function", 2) end
     local meta = tiDebugMeta(f, "constants")
     local raw = meta.constantsRaw
@@ -3947,7 +3949,6 @@ genv.debug.getconstant = function(f, idx)
 end
 genv.debug.getconstants = function(f)
     if type(f) ~= "function" and not tiLookupForeign(f) then error("invalid level", 2) end
-    if fakeFuncMeta[f] then return tiOldGetConstants(f) end
     if genv.iscclosure(f) then error("cannot get constants of a C function", 2) end
     local meta = tiDebugMeta(f, "constants")
     local raw = meta.constantsRaw
