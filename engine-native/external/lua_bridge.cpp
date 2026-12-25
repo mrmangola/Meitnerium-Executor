@@ -2955,10 +2955,11 @@ bool LuaBridge::ClosureDebugJson(uint64_t targetEnc, uint64_t rawTarget, std::st
     auto emitValue = [&](const uint8_t* tv, std::string& out) {
         int tt = 0;
         std::memcpy(&tt, tv + 0x0c, 4);
+        if (tt == 0 || tt == 4) { out += "\"__NIL__\""; return; }
         if (tt == 3) {
             double d = 0;
             std::memcpy(&d, tv, 8);
-            if (d != d) out += "null";
+            if (d != d) out += "\"__NIL__\"";
             else { char buf[64]; std::snprintf(buf, sizeof(buf), "%.17g", d); out += buf; }
         } else if (tt == 1) {
             int b = 0; std::memcpy(&b, tv, 4);
