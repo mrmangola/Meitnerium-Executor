@@ -3957,6 +3957,35 @@ genv.getconstants = function(f)
     if type(f) == "number" then error("invalid level", 2) end
     return genv.debug.getconstants(f)
 end
+
+-- Build a registry of live Lua function objects by their pointer string so
+-- C++ /lua/debug can return function-typed constants/upvalues by identity.
+local tiFuncByPtr = {}
+local tiFuncRegistryBuilt = false
+local function tiRegisterFunctions()
+    if tiFuncRegistryBuilt then return end
+    tiFuncRegistryBuilt = true
+    local function add(fn)
+        if type(fn) == "function" then
+            local h = string.match(tostring(fn), "0x(%x+)")
+            if h then tiFuncByPtr[h] = fn end
+        end
+    end
+    pcall(function() for _, v in ipairs(genv.getgc and genv.getgc() or {}) do add(v) end end)
+    pcall(function() for k, v in pairs(getfenv(0)) do add(v); if type(v) == "table" then for _, x in pairs(v) do add(x) end end end end)
+    pcall(function() for k, v in pairs(genv) do add(v) end end)
+    pcall(function() for k, v in pairs(genv.debug) do add(v) end end)
+end
+local function tiDecodeDebugValue(v)
+    if type(v) == "string" then
+        local h = string.match(v, "^__FN__(%x+)$")
+        if h then
+            tiRegisterFunctions()
+            if tiFuncByPtr[h] then return tiFuncByPtr[h] end
+        end
+    end
+    return v
+end
 local realGetUpvalue = realDebug and realDebug.getupvalue
 local realGetUpvalues = realDebug and realDebug.getupvalues
 local realSetUpvalue = realDebug and realDebug.setupvalue
@@ -3969,7 +3998,7 @@ genv.debug.getupvalue = function(f, idx)
     end
     if tiIsInternalClosure(f) then return nil end
     local meta = tiDebugMeta(f, "upvalues")
-    return meta.upvalues[idx]
+    return tiDecodeDebugValue(meta.upvalues[idx])
 end
 genv.debug.getupvalues = function(f)
     if type(f) ~= "function" then error("invalid level", 2) end
@@ -3980,7 +4009,7 @@ genv.debug.getupvalues = function(f)
     if tiIsInternalClosure(f) then return {} end
     local meta = tiDebugMeta(f, "upvalues")
     local out = {}
-    for i = 1, meta.upvalueCount or #meta.upvalues do out[i] = meta.upvalues[i] end
+    for i = 1, meta.upvalueCount or #meta.upvalues do out[i] = tiDecodeDebugValue(meta.upvalues[i]) end
     return out
 end
 genv.debug.setupvalue = function(f, idx, value)
@@ -3992,6 +4021,7 @@ genv.debug.setupvalue = function(f, idx, value)
     end
     if fakeFuncMeta[f] and not fakeFuncMeta[f].uncProbed then return tiOldSetUpvalue(f, idx, value) end
     if tiIsInternalClosure(f) then error("cannot change the upvalue of an executor function", 2) end
+    tiRegisterFunctions()
     local meta = tiDebugMeta(f, "upvalues")
     if idx > (meta.upvalueCount or #meta.upvalues) then error("invalid upvalue index", 2) end
     meta.upvalues[idx] = value
