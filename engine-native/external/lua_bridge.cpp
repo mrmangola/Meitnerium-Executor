@@ -2381,7 +2381,7 @@ bool LuaBridge::LocateStackFrame(uint64_t threadEnc, const std::string& marker, 
         return t;
     };
         if (foundCi < baseCi + 0x30) { diag = "stack: level out of range"; return false; }
-    uint64_t scan = foundCi - 2 * 0x30; 
+    uint64_t scan = foundCi - 0x30;
     int remaining = level <= 0 ? 1 : level;
     uint64_t target = 0;
     while (true) {
@@ -2979,6 +2979,24 @@ bool LuaBridge::ClosureDebugJson(uint64_t targetEnc, uint64_t rawTarget, std::st
             if (PlausiblePointer(ptr, layout_.base) && LookupCachedString(cache, ptr, text)) {
                 out += "\"" + jsonEscape(text) + "\"";
             } else out += "null";
+        } else if (tt == 7 || tt == 6 || tt == 8 || tt == 9) {
+            // Function/table/userdata/thread upvalues: return their pointer so
+            // the Luau layer can resolve the exact live object by identity.
+            uint64_t ptr = 0; std::memcpy(&ptr, tv, 8);
+            uint64_t keys[8] = {}; uint8_t active = 0;
+            if (Read(global_ + kGcPtrEncKeys, keys, sizeof(keys)) &&
+                Read(global_ + kGcPtrEncActive, &active, 1) && active) {
+                auto globals = ChainGlobals();
+                for (size_t i = 0; i < globals.size() && !PlausiblePointer(ptr, layout_.base); ++i) {
+                    uint64_t k[8] = {}; uint8_t a = 0;
+                    if (Read(globals[i] + kGcPtrEncKeys, k, sizeof(k)) &&
+                        Read(globals[i] + kGcPtrEncActive, &a, 1))
+                        ptr = DecodeEncWith(ptr, k, a != 0);
+                }
+            }
+            char buf[48];
+            std::snprintf(buf, sizeof(buf), "\"__FN__%llx\"", static_cast<unsigned long long>(ptr));
+            out += buf;
         } else {
             out += "null";
         }
