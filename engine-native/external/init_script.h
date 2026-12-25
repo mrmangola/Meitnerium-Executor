@@ -3886,8 +3886,20 @@ local function tiDebugMeta(f, kind)
         if r and r.StatusCode == 200 and type(r.Body) == "string" then
             local ok, dec = pcall(function() return HttpService:JSONDecode(r.Body) end)
             if ok and type(dec) == "table" then
-                if type(dec.constants) == "table" then meta.constants = dec.constants end
-                if type(dec.upvalues) == "table" then meta.upvalues = dec.upvalues; meta.upvalueCount = #dec.upvalues end
+                if type(dec.constants) == "table" then
+                    meta.constantsRaw = dec.constants
+                    meta.constants = {}
+                    for i = 1, #dec.constants do
+                        meta.constants[i] = dec.constants[i] == "__NIL__" and nil or tiDecodeDebugValue(dec.constants[i])
+                    end
+                end
+                if type(dec.upvalues) == "table" then
+                    meta.upvalues = {}
+                    for i = 1, #dec.upvalues do
+                        meta.upvalues[i] = dec.upvalues[i] == "__NIL__" and nil or tiDecodeDebugValue(dec.upvalues[i])
+                    end
+                    meta.upvalueCount = #dec.upvalues
+                end
                 if type(dec.name) == "string" then meta.name = dec.name end
                 if type(dec.source) == "string" then meta.source = dec.source end
                 if type(dec.linedefined) == "number" then meta.line = dec.linedefined end
@@ -3923,7 +3935,14 @@ genv.debug.getconstant = function(f, idx)
     if fakeFuncMeta[f] then return tiOldGetConstant(f, idx) end
     if genv.iscclosure(f) then error("cannot get constants of a C function", 2) end
     local meta = tiDebugMeta(f, "constants")
-    if idx > #meta.constants then error("invalid constant index", 2) end
+    local raw = meta.constantsRaw
+    local n = raw and #raw or #meta.constants
+    if idx > n then error("invalid constant index", 2) end
+    if raw then
+        local v = raw[idx]
+        if v == "__NIL__" then return nil end
+        return tiDecodeDebugValue(v)
+    end
     return meta.constants[idx]
 end
 genv.debug.getconstants = function(f)
@@ -3931,8 +3950,15 @@ genv.debug.getconstants = function(f)
     if fakeFuncMeta[f] then return tiOldGetConstants(f) end
     if genv.iscclosure(f) then error("cannot get constants of a C function", 2) end
     local meta = tiDebugMeta(f, "constants")
+    local raw = meta.constantsRaw
     local out = {}
-    for i = 1, #meta.constants do out[i] = meta.constants[i] end
+    if raw then
+        for i = 1, #raw do
+            if raw[i] ~= "__NIL__" then out[i] = tiDecodeDebugValue(raw[i]) end
+        end
+    else
+        for i = 1, #meta.constants do out[i] = meta.constants[i] end
+    end
     return out
 end
 genv.debug.setconstant = function(f, idx, value)
