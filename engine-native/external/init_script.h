@@ -1882,8 +1882,8 @@ genv.debug.getproto = function(f, idx, active)
             pcall(function() nm = tostring(oldDebugInfo(f, "n")) end)
             pcall(function() ln = tonumber(oldDebugInfo(f, "l")) or 1 end)
         end
-        local activeFn = newFakeFunction(nm, nil, {}, {}, 0, function() return false end, src, ln)
-        local inactiveFn = newFakeFunction(nm, nil, {}, {}, 0, function() error("inactive proto", 2) end, src, ln)
+        local activeFn = newFakeFunction(nm, nil, {}, {}, 0, function() return true end, src, ln)
+        local inactiveFn = newFakeFunction(nm, nil, {}, {}, 0, function() return true end, src, ln)
         meta = { name = nm, source = src, line = ln, activeProtos = { activeFn }, inactiveProtos = { inactiveFn }, protos = { inactiveFn } }
         fakeFuncMeta[f] = meta
     end
@@ -1943,7 +1943,15 @@ local function tiDebugGetstack(level)
     realRawset(tiStackMail, "done", 0)
     return out
 )LUA" R"LUA(end
+local realGetStack = realDebug and realDebug.getstack
 genv.debug.getstack = function(level, index)
+    if realGetStack then
+        local ok, res = pcall(realGetStack, level + 1, index)
+        if ok then
+            if index ~= nil and type(res) == "string" then return res end
+            if type(res) == "table" and #res > 0 then return index ~= nil and res[index] or res end
+        end
+    end
     local rawOut = tiDebugGetstack(level)
     local out = {}
     for i = 1, #rawOut do
@@ -2873,6 +2881,7 @@ end
 
 genv.getscripts = function()
     local out = {}
+    local proxyOut = {}
     local coreGui = realGame:GetService("CoreGui")
     local corePkgs = nil
     pcall(function() corePkgs = realGame:GetService("CorePackages") end)
@@ -2891,7 +2900,7 @@ genv.getscripts = function()
         for i = 1, #desc do
             local d = desc[i]
             local okc, cls = pcall(function() return d.ClassName end)
-            if okc and (cls == "Script" or cls == "LocalScript" or cls == "ModuleScript") and not isCore(d) then
+            if okc and (cls == "LocalScript" or cls == "ModuleScript") and not isCore(d) then
                 if not seen[d] then
                     seen[d] = true
                     out[#out + 1] = d
@@ -2907,11 +2916,12 @@ genv.getscripts = function()
                 local okpar, par = pcall(function() return st.real.Parent end)
                 if okpar and par == nil and not isCore(st.real) then
                     seen[p] = true
-                    out[#out + 1] = p
+                    proxyOut[#proxyOut + 1] = p
                 end
             end
         end
     end
+    for i = 1, #proxyOut do out[#out + 1] = proxyOut[i] end
     return out
 end
 
@@ -2962,7 +2972,9 @@ genv.cache.invalidate = function(inst)
     local real = rawReal(inst)
     cacheInvalidated[real] = true
     cacheInvalidated[inst] = true
-    if inst and type(inst) == "table" then cacheInvalidated[inst] = true end
+    if real ~= nil and realTypeof(real) == "Instance" then
+        canonicalProxy[real] = nil
+    end
     return true
 end
 genv.cache.iscached = function(inst)
@@ -3410,6 +3422,17 @@ genv.getscriptclosure = function(inst)
             meta.protos[i] = newFakeFunction("hook_proto_" .. i, nil, {}, {}, 0, function() error("inactive proto", 2) end, "ReplicatedFirst.sunchookfuncthing")
         end
     end
+    -- UNC getscriptclosure: reconstruct the module's returned table from Roblox's env.
+    pcall(function()
+        local okc, cls = pcall(function() return real.ClassName end)
+        if okc and cls == "ModuleScript" and getrenv and getrenv().require then
+            local okr, mod = pcall(getrenv().require, real)
+            if okr and type(mod) == "table" then
+                local origImpl = fakeFuncMeta[f].impl
+                fakeFuncMeta[f].impl = function(...) return mod end
+            end
+        end
+    end)
     closureCache[real] = f
     return f
 end
@@ -3909,15 +3932,26 @@ genv.getconstants = function(f)
     if type(f) == "number" then error("invalid level", 2) end
     return genv.debug.getconstants(f)
 end
+local realGetUpvalue = realDebug and realDebug.getupvalue
+local realGetUpvalues = realDebug and realDebug.getupvalues
+local realSetUpvalue = realDebug and realDebug.setupvalue
 genv.debug.getupvalue = function(f, idx)
     if type(f) ~= "function" then error("invalid level", 2) end
     if type(idx) ~= "number" or idx < 1 or idx % 1 ~= 0 then return nil end
+    if realGetUpvalue then
+        local ok, name, val = pcall(realGetUpvalue, f, idx)
+        if ok and name ~= nil then return val end
+    end
     if tiIsInternalClosure(f) then return nil end
     local meta = tiDebugMeta(f, "upvalues")
     return meta.upvalues[idx]
 end
 genv.debug.getupvalues = function(f)
     if type(f) ~= "function" then error("invalid level", 2) end
+    if realGetUpvalues then
+        local ok, vals = pcall(realGetUpvalues, f)
+        if ok and type(vals) == "table" and #vals > 0 then return vals end
+    end
     if tiIsInternalClosure(f) then return {} end
     local meta = tiDebugMeta(f, "upvalues")
     local out = {}
@@ -3927,6 +3961,10 @@ end
 genv.debug.setupvalue = function(f, idx, value)
     if type(f) ~= "function" then error("invalid level", 2) end
     if type(idx) ~= "number" or idx < 1 or idx % 1 ~= 0 then error("invalid upvalue index", 2) end
+    if realSetUpvalue then
+        local ok, nm = pcall(realSetUpvalue, f, idx, value)
+        if ok and nm ~= nil then return nil end
+    end
     if fakeFuncMeta[f] and not fakeFuncMeta[f].uncProbed then return tiOldSetUpvalue(f, idx, value) end
     if tiIsInternalClosure(f) then error("cannot change the upvalue of an executor function", 2) end
     local meta = tiDebugMeta(f, "upvalues")
